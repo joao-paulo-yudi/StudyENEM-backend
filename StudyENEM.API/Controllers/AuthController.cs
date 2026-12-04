@@ -42,6 +42,12 @@ public class AuthController(AuthService auth, GoogleAuthService google) : Contro
                 new { message = "O login com Google não está configurado neste servidor." });
 
         var (response, error) = await auth.LoginWithGoogleAsync(dto);
+        if (error == AuthService.ConsentRequired)
+            return Conflict(new
+            {
+                code = AuthService.ConsentRequired,
+                message = "Para criar sua conta, aceite os Termos de Uso e a Política de Privacidade.",
+            });
         if (error is not null) return Unauthorized(new { message = error });
         return Ok(response);
     }
