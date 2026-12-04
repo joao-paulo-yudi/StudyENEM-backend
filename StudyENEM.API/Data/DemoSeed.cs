@@ -38,6 +38,10 @@ public static class DemoSeed
 
     private static readonly DemoAccount DevelopmentAccount = new("João Teste", "joao@studyenem.com", "1234");
 
+    /// <summary>Conta de demonstração configurada: compartilhada entre avaliadores, não pode ser excluída.</summary>
+    public static bool IsDemoAccount(DemoOptions options, string email) =>
+        Accounts(options).Any(a => string.Equals(a.Email, email, StringComparison.OrdinalIgnoreCase));
+
     private static IReadOnlyList<DemoAccount> Accounts(DemoOptions options)
     {
         List<DemoAccount> accounts = options.Accounts > 0
@@ -125,6 +129,10 @@ public static class DemoSeed
                 user.PasswordHash = fresh.PasswordHash;
                 user.PasswordSalt = fresh.PasswordSalt;
                 user.GoogleId = null;
+                user.TermsVersion = null;
+                user.TermsAcceptedAt = null;
+                user.AgeGroup = null;
+                user.GuardianConsent = false;
             }
             db.SaveChanges();
             transaction.Commit();
