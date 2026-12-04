@@ -125,6 +125,10 @@ public static class DemoSeed
                 user.PasswordHash = fresh.PasswordHash;
                 user.PasswordSalt = fresh.PasswordSalt;
                 user.GoogleId = null;
+                user.TermsVersion = null;
+                user.TermsAcceptedAt = null;
+                user.AgeGroup = null;
+                user.GuardianConsent = false;
             }
             db.SaveChanges();
             transaction.Commit();
