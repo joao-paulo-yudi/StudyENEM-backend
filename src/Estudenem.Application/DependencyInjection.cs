@@ -1,0 +1,25 @@
+using Estudenem.Application.Account;
+using Estudenem.Application.Auth;
+using Estudenem.Application.Dashboard;
+using Estudenem.Application.Exams;
+using Estudenem.Application.Questions;
+using Estudenem.Application.StudyPlans;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Estudenem.Application;
+
+public static class DependencyInjection
+{
+    /// <summary>Registra os casos de uso. As portas (interfaces) são implementadas pela infraestrutura.</summary>
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped<AuthService>();
+        services.AddScoped<AccountService>();
+        services.AddScoped<QuestionService>();
+        services.AddScoped<ExamService>();
+        services.AddScoped<DashboardService>();
+        services.AddScoped<StudyPlanService>();
+        return services;
+    }
+}

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Nomes de teste seguem o padrão Metodo_Situacao_Resultado, com sublinhados. -->
+    <NoWarn>$(NoWarn);CA1707;CA1861;CA1869</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Estudenem.Api\Estudenem.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Dados\tri_validacao_2022.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

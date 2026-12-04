@@ -1,0 +1,173 @@
+using Estudenem.Application.Common.Abstractions;
+using Estudenem.Application.Common.Exceptions;
+using Estudenem.Application.Questions;
+using Estudenem.Domain.Analytics;
+using Estudenem.Domain.Common;
+using Estudenem.Domain.Entities;
+using Estudenem.Domain.Exams;
+using Microsoft.EntityFrameworkCore;
+
+namespace Estudenem.Application.Exams;
+
+/// <summary>Simulados: montagem (RF02), correção e resultado (RF04) e histórico (RF08).</summary>
+public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
+{
+    public async Task<StartAttemptResponseDto> StartAttemptAsync(int userId, StartAttemptDto dto, CancellationToken ct = default)
+    {
+        var mode = AttemptModes.Normalize(dto.Mode);
+        var language = ForeignLanguages.Normalize(dto.ForeignLanguage);
+
+        // Questões anuladas pelo INEP (sem gabarito) só entram na prova completa, para manter a
+        // numeração original do caderno; elas não contam na correção.
+        bool fullExam = mode == AttemptModes.General && dto.Count >= QuestionSelector.FullExamQuestions;
+        var query = db.Questions
+            .Include(q => q.Area)
+            .Include(q => q.Subject)
+            .Include(q => q.Topic)
+            .Include(q => q.Alternatives)
+            .Where(q => (fullExam || q.CorrectOption != null)
+                        && (q.ForeignLanguage == null || q.ForeignLanguage == language));
+
+        Area? area = null;
+        Topic? topic = null;
+        if (mode == AttemptModes.Focused)
+        {
+            if (dto.TopicId is int topicId)
+            {
+                topic = await db.Topics.FindAsync([topicId], ct) ?? throw new NotFoundException("Conteúdo não encontrado.");
+                query = query.Where(q => q.TopicId == topicId);
+            }
+            else if (!string.IsNullOrWhiteSpace(dto.AreaCode))
+            {
+                area = await db.Areas.FirstOrDefaultAsync(a => a.Code == dto.AreaCode, ct)
+                    ?? throw new NotFoundException("Área não encontrada.");
+                query = query.Where(q => q.AreaId == area.Id);
+            }
+            else
+            {
+                throw new InvalidRequestException("Informe a área ou o conteúdo do simulado focado.");
+            }
+        }
+
+        var pool = await query.ToListAsync(ct);
+        var selected = QuestionSelector.Select(pool, balanceAreas: mode == AttemptModes.General, dto.Count, Random.Shared);
+        if (selected.Count == 0)
+            throw new ConflictException("Não há questões disponíveis para essa configuração.");
+
+        var attempt = new Attempt
+        {
+            UserId = userId,
+            Mode = mode,
+            AreaId = area?.Id ?? (topic is null ? null : selected[0].AreaId),
+            TopicId = topic?.Id,
+            ForeignLanguage = language,
+            StartedAt = clock.GetUtcNow().UtcDateTime,
+            TimeLimitSeconds = dto.Timed ? selected.Count * QuestionSelector.SecondsPerQuestion : null,
+        };
+        int order = 0;
+        foreach (var q in selected)
+            attempt.Answers.Add(new AttemptAnswer { QuestionId = q.Id, Order = ++order });
+
+        db.Attempts.Add(attempt);
+        await db.SaveChangesAsync(ct);
+
+        return new StartAttemptResponseDto(attempt.Id, attempt.TimeLimitSeconds, selected.Select(q => new ExamQuestionDto(
+            q.Id, q.Year, q.Number, q.Area.Code, q.Area.Name, q.Subject.Name, q.Topic.Name, q.ForeignLanguage, q.Statement,
+            q.Alternatives.OrderBy(a => a.Letter).Select(a => new AlternativeDto(a.Letter, a.Text)).ToList()
+        )).ToList());
+    }
+
+    public async Task<AttemptResultDto> SubmitAttemptAsync(int userId, int attemptId, SubmitAttemptDto dto, CancellationToken ct = default)
+    {
+        var attempt = await db.Attempts
+            .Include(a => a.Answers).ThenInclude(an => an.Question)
+            .FirstOrDefaultAsync(a => a.Id == attemptId && a.UserId == userId, ct)
+            ?? throw new NotFoundException("Simulado não encontrado.");
+        if (attempt.FinishedAt is not null)
+            throw new ConflictException("Este simulado já foi finalizado.");
+
+        var submitted = (dto.Answers ?? [])
+            .GroupBy(a => a.QuestionId)
+            .ToDictionary(g => g.Key, g => g.Last());
+
+        foreach (var answer in attempt.Answers)
+        {
+            if (submitted.TryGetValue(answer.QuestionId, out var s))
+            {
+                answer.SelectedOption = NormalizeOption(s.SelectedOption);
+                answer.TimeSpentSeconds = s.TimeSpentSeconds is >= 0 ? s.TimeSpentSeconds : null;
+            }
+            // Em branco conta como erro, como no ENEM.
+            answer.IsCorrect = answer.SelectedOption is not null
+                               && answer.Question.CorrectOption is not null
+                               && answer.SelectedOption == answer.Question.CorrectOption;
+        }
+
+        attempt.FinishedAt = clock.GetUtcNow().UtcDateTime;
+        attempt.TimeTakenSeconds = dto.TimeTakenSeconds is >= 0
+            ? dto.TimeTakenSeconds
+            : attempt.Answers.Sum(a => a.TimeSpentSeconds ?? 0);
+
+        var scales = PerformanceCalculator.ScaleLookup(await db.TriScales.AsNoTracking().ToListAsync(ct));
+        foreach (var result in PerformanceCalculator.BuildAttemptResults(attempt.Answers, scales))
+            attempt.Results.Add(result);
+
+        await db.SaveChangesAsync(ct);
+        return await GetAttemptResultAsync(userId, attemptId, ct);
+    }
+
+    public async Task<AttemptResultDto> GetAttemptResultAsync(int userId, int attemptId, CancellationToken ct = default)
+    {
+        var attempt = await db.Attempts.AsNoTracking()
+            .FinishedWithResults(userId)
+            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Area)
+            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Subject)
+            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Topic)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(a => a.Id == attemptId, ct)
+            ?? throw new NotFoundException("Resultado não encontrado.");
+
+        var summary = attempt.ToSummary();
+        var byTopic = attempt.Answers
+            .Where(a => a.Question.CorrectOption is not null)
+            .GroupBy(a => a.Question.TopicId)
+            .Select(g =>
+            {
+                var q = g.First().Question;
+                int total = g.Count(), correct = g.Count(a => a.IsCorrect);
+                return new TopicResultDto(q.TopicId, q.Topic.Name, q.Subject.Name, q.Area.Code, total, correct,
+                    PerformanceCalculator.Percentage(correct, total));
+            })
+            .OrderBy(t => t.Percentage).ThenByDescending(t => t.Total)
+            .ToList();
+
+        var answers = attempt.Answers.OrderBy(a => a.Order).Select(a => new AnswerResultDto(
+            a.QuestionId, a.Order, a.Question.Year, a.Question.Number, a.Question.Area.Code,
+            a.Question.Subject.Name, a.Question.Topic.Name,
+            a.SelectedOption, a.Question.CorrectOption, a.IsCorrect, a.TimeSpentSeconds
+        )).ToList();
+
+        return new AttemptResultDto(
+            attempt.Id, attempt.Mode, attempt.Area?.Code, attempt.Topic?.Name,
+            attempt.StartedAt, attempt.FinishedAt!.Value, attempt.TimeTakenSeconds,
+            summary.Total, summary.Correct, summary.Percentage, summary.TriAverage,
+            summary.ByArea, byTopic, answers);
+    }
+
+    public async Task<List<AttemptSummaryDto>> GetHistoryAsync(int userId, CancellationToken ct = default)
+    {
+        var attempts = await db.Attempts.AsNoTracking()
+            .FinishedWithResults(userId)
+            .OrderByDescending(a => a.FinishedAt)
+            .ToListAsync(ct);
+
+        return attempts.Select(a => a.ToSummary()).ToList();
+    }
+
+    private static char? NormalizeOption(char? option)
+    {
+        if (option is null) return null;
+        char c = char.ToUpperInvariant(option.Value);
+        return c is >= 'A' and <= 'E' ? c : null;
+    }
+}
