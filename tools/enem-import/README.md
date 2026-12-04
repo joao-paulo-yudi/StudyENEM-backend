@@ -1,12 +1,12 @@
 # Importador do banco de questões — ENEM 2022
 
-Gera o banco de questões do StudyENEM a partir de fontes públicas:
+Gera o banco de questões do estudenem a partir de fontes públicas:
 
 | Saída | Conteúdo |
 |---|---|
-| `StudyENEM.API/Data/Migrations/Sql/enem_2022.sql` | Script SQL da carga: 4 áreas, 120 habilidades, 15 disciplinas, 58 conteúdos, 4 escalas da TRI, 185 questões e 925 alternativas. É executado pela migration `CargaEnem2022` |
-| `StudyENEM.API/wwwroot/midia/enem/2022/` | As 175 imagens das questões (3,0 MB), servidas pelo backend em `/midia` |
-| `StudyENEM.Tests/Dados/tri_validacao_2022.json` | 48 padrões de resposta reais com a nota oficial, usados no teste da TRI. Os parâmetros dos itens o teste lê de `enem_2022.sql` |
+| `src/Estudenem.Infrastructure/Persistence/Migrations/Sql/enem_2022.sql` | Script SQL da carga: 4 áreas, 120 habilidades, 15 disciplinas, 58 conteúdos, 4 escalas da TRI, 185 questões e 925 alternativas. É executado pela migration `CargaEnem2022` |
+| `src/Estudenem.Api/wwwroot/midia/enem/2022/` | As 175 imagens das questões (3,0 MB), servidas pelo backend em `/midia` |
+| `tests/Estudenem.Tests/Dados/tri_validacao_2022.json` | 48 padrões de resposta reais com a nota oficial, usados no teste da TRI. Os parâmetros dos itens o teste lê de `enem_2022.sql` |
 
 As questões ficam no banco, carregadas por migration; as imagens são arquivos do backend, servidos em `/midia`.
 
@@ -22,7 +22,7 @@ A opção `--revisao` imprime a classificação de CH, CN e MT para conferência
 ## Como a carga chega ao banco
 
 As questões **não são inseridas pelo código C#**. O banco é criado e populado por **migrations do EF Core**, em
-`StudyENEM.API/Data/Migrations/`:
+`src/Estudenem.Infrastructure/Persistence/Migrations/`:
 
 | Migration | O que faz |
 |---|---|
@@ -45,7 +45,7 @@ As migrations são aplicadas automaticamente quando a API sobe (`Database.Migrat
 ```bash
 cd backend
 dotnet tool restore                                  # dotnet-ef, na versão fixada em dotnet-tools.json
-dotnet ef database update --project StudyENEM.API    # usa ConnectionStrings__Default ou localhost:5432
+dotnet ef database update --project src/Estudenem.Infrastructure --startup-project src/Estudenem.Api    # usa ConnectionStrings__Default ou localhost:5432
 ```
 
 **Depois de regenerar os scripts**, lembre que uma migration já aplicada não roda de novo. Em desenvolvimento, recrie o
@@ -56,10 +56,10 @@ estudantes, publique as correções numa nova migration.
 **Outra edição do ENEM** entra como novas migrations, sem alterar as anteriores:
 
 1. Gere `Sql/enem_<ano>.sql`. O importador atual é específico de 2022 (fontes, caderno de referência e revisão manual).
-2. Crie a migration com `dotnet ef migrations add CargaEnem<ano> --project StudyENEM.API --output-dir Data/Migrations`.
+2. Crie a migration com `dotnet ef migrations add CargaEnem<ano> --project src/Estudenem.Infrastructure --startup-project src/Estudenem.Api --output-dir Persistence/Migrations`.
 3. No `Up` da migration, chame `migrationBuilder.Sql(SqlScript.Load("enem_<ano>.sql"))`.
 
-O `.csproj` já embute todo `Data/Migrations/Sql/*.sql`.
+O `Estudenem.Infrastructure.csproj` já embute todo `Persistence/Migrations/Sql/*.sql`.
 
 ## Fontes dos dados
 
@@ -87,7 +87,7 @@ possível montar a prova inteira: 180 questões mais as 5 da outra língua estra
    correlação bisserial negativa, não convergência da calibração ou anulação. Eles ficam no banco, mas sem parâmetros.
 4. **Questões de inglês.** O maritaca-ai segue outro caderno. O mapeamento para o caderno azul é feito pelo código do item
    (`CO_ITEM`), e o gabarito é conferido. Caracteres corrompidos da fonte são corrigidos.
-5. **Imagens.** São baixadas para `StudyENEM.API/wwwroot/midia/enem/2022/`, uma pasta por questão, para a aplicação não
+5. **Imagens.** São baixadas para `src/Estudenem.Api/wwwroot/midia/enem/2022/`, uma pasta por questão, para a aplicação não
    depender de terceiros. Os links do Markdown são reescritos para `/midia/<caminho>`. Um resíduo de ferramenta de OCR
    presente em um enunciado da enem.dev é removido.
 
@@ -142,9 +142,9 @@ Dois detalhes não constam do documento e foram **determinados empiricamente**, 
 
 Um RMSE de 0,029 corresponde ao erro de arredondamento das notas oficiais, publicadas com uma casa decimal
 (0,1/√12 ≈ 0,029). Ou seja, **a implementação reproduz a nota oficial do INEP**. O teste automatizado
-`StudyENEM.Tests/TriScorerTests.cs` confere 48 participantes reais do caderno azul (12 por área) com tolerância de 0,2 ponto.
+`tests/Estudenem.Tests/TriScorerTests.cs` confere 48 participantes reais do caderno azul (12 por área) com tolerância de 0,2 ponto.
 
-### Uso no StudyENEM
+### Uso no estudenem
 
 - **Resultado do simulado**: nota por área, estimada com as questões respondidas dessa área, e média das áreas.
 - **Dashboard**: proficiência acumulada por área, que considera a resposta mais recente de cada questão para não repetir itens.

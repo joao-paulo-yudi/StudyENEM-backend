@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Casos de uso da API: orquestram o domínio e definem as portas (interfaces) que a
+       infraestrutura implementa. Depende só do domínio e das abstrações do EF Core. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Estudenem.Domain\Estudenem.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Relational: AsSplitQuery e ExecuteDeleteAsync. Nenhum provedor de banco específico. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+</Project>

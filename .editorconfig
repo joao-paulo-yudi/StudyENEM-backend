@@ -1,0 +1,12 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+charset = utf-8
+csharp_style_namespace_declarations = file_scoped:warning
+
+# Migrations são geradas pelo EF Core: os analisadores não se aplicam a elas.
+[**/Migrations/*.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none

@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Núcleo do sistema: entidades e regras de negócio puras (TRI, desempenho, seleção de questões,
+       plano de estudos, aceite dos termos). Não depende de nenhum outro projeto nem de framework. -->
+</Project>
