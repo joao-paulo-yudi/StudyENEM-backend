@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Importador da prova do ENEM 2022 (1ª aplicação, caderno AZUL) para o StudyENEM.
+Importador da prova do ENEM 2022 (1ª aplicação, caderno AZUL) para o estudenem.
 
 Gera:
-  - StudyENEM.API/Data/Migrations/Sql/enem_2022.sql   (carga do banco de questões, executada pela
+  - src/Estudenem.Infrastructure/Persistence/Migrations/Sql/enem_2022.sql   (carga do banco de questões, executada pela
     migration CargaEnem2022: áreas, habilidades, disciplinas, conteúdos, escala TRI, questões e alternativas)
-  - StudyENEM.API/wwwroot/midia/enem/2022/...         (imagens das questões, servidas pelo backend em /midia)
-  - StudyENEM.Tests/Dados/tri_validacao_2022.json     (padrões de resposta reais de participantes com a nota
+  - src/Estudenem.Api/wwwroot/midia/enem/2022/...      (imagens das questões, servidas pelo backend em /midia)
+  - tests/Estudenem.Tests/Dados/tri_validacao_2022.json (padrões de resposta reais de participantes com a nota
     oficial, usados no teste da TRI; os parâmetros dos itens o teste lê de enem_2022.sql)
 
 Requer Python 3.10+ e o Pillow (pip install pillow), usado para otimizar as imagens;
@@ -51,14 +51,14 @@ N_VALIDACAO_TESTE = 12        # participantes por área exportados para o teste 
 TOTAL_QUESTOES = 185          # 180 questões + 5 da outra língua estrangeira
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[2]
-DIR_API = RAIZ_BACKEND / "StudyENEM.API"
-ARQ_SQL = DIR_API / "Data" / "Migrations" / "Sql" / "enem_2022.sql"
+DIR_API = RAIZ_BACKEND / "src" / "Estudenem.Api"
+ARQ_SQL = RAIZ_BACKEND / "src" / "Estudenem.Infrastructure" / "Persistence" / "Migrations" / "Sql" / "enem_2022.sql"
 DIR_MIDIA = DIR_API / "wwwroot" / "midia" / "enem" / "2022"
 URL_MIDIA = "/midia/enem/2022"  # o backend serve essa pasta como arquivo estático
 QUALIDADE_WEBP = 90             # só para as imagens que vêm em JPEG; as PNG são convertidas sem perdas
-ARQ_VALIDACAO = RAIZ_BACKEND / "StudyENEM.Tests" / "Dados" / "tri_validacao_2022.json"
+ARQ_VALIDACAO = RAIZ_BACKEND / "tests" / "Estudenem.Tests" / "Dados" / "tri_validacao_2022.json"
 
-USER_AGENT = "StudyENEM-importador/1.0 (TCC IFSP Salto)"
+USER_AGENT = "estudenem-importador/1.0 (TCC IFSP Salto)"
 LINGUA_INEP = {"ingles": "0", "espanhol": "1"}
 
 # O servidor do INEP não envia a cadeia intermediária do certificado TLS; o urllib
@@ -670,11 +670,11 @@ def gerar_sql(areas, habilidades, escalas, questoes) -> str:
     conteudos = [[a["sigla"], d["nome"], c] for a in areas for d in a["disciplinas"] for c in d["conteudos"]]
 
     partes = [f"""-- =============================================================================
--- StudyENEM · Banco de questões do ENEM {ANO} (1ª aplicação, caderno AZUL)
+-- estudenem · Banco de questões do ENEM {ANO} (1ª aplicação, caderno AZUL)
 --
 -- Gerado automaticamente por backend/tools/enem-import/importar_enem.py.
 -- NÃO EDITE MANUALMENTE: altere o importador e gere o arquivo novamente.
--- Executado pela migration CargaEnem{ANO} (StudyENEM.API/Data/Migrations).
+-- Executado pela migration CargaEnem{ANO} (Estudenem.Infrastructure/Persistence/Migrations).
 --
 -- Fontes:
 --   INEP, Microdados do ENEM {ANO} (ITENS_PROVA_{ANO}.csv): gabarito oficial, habilidade,
