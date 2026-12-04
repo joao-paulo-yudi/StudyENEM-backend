@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Taxonomia usada na classificação das questões do StudyENEM.
+Taxonomia usada na classificação das questões do estudenem.
 
 - HABILIDADES / COMPETENCIAS: transcritas da Matriz de Referência do ENEM (INEP),
   documento "matriz_referencia_enem.pdf" distribuído com os microdados.

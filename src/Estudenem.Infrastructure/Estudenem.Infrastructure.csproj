@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Adaptadores: PostgreSQL (EF Core + migrations), JWT, hash de senha, login com Google e
+       dados de demonstração. Implementa as interfaces declaradas em Estudenem.Application. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Estudenem.Application\Estudenem.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
+    <!-- Validação do ID token do Google Identity Services (login social). -->
+    <PackageReference Include="Google.Apis.Auth" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Scripts SQL executados pelas migrations (carga gerada por tools/enem-import/importar_enem.py) -->
+    <None Remove="Persistence\Migrations\Sql\*.sql" />
+    <EmbeddedResource Include="Persistence\Migrations\Sql\*.sql" />
+  </ItemGroup>
+</Project>
