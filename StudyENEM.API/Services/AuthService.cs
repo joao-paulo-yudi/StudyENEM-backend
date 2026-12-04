@@ -7,6 +7,12 @@ namespace StudyENEM.API.Services;
 
 public class AuthService(AppDbContext db, TokenService tokens, GoogleAuthService google)
 {
+    /// <summary>
+    /// Erro de <see cref="LoginWithGoogleAsync"/> quando a conta ainda não existe e o aceite dos termos
+    /// não veio: o controller responde 409 e a tela pede o aceite antes de reenviar o token.
+    /// </summary>
+    public const string ConsentRequired = "consent_required";
+
     public async Task<AuthResponseDto?> LoginAsync(LoginDto dto)
     {
         var identifier = (dto.Identifier ?? string.Empty).Trim().ToLower();
@@ -29,6 +35,9 @@ public class AuthService(AppDbContext db, TokenService tokens, GoogleAuthService
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(dto.Password))
             return (null, "Nome, e-mail e senha são obrigatórios.");
 
+        var consentError = LegalTerms.Validate(dto.Consent);
+        if (consentError is not null) return (null, consentError);
+
         var existing = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email);
         if (existing is not null)
         {
@@ -39,6 +48,7 @@ public class AuthService(AppDbContext db, TokenService tokens, GoogleAuthService
 
         var (hash, salt) = PasswordHasher.Hash(dto.Password);
         var user = new User { Name = name, Email = email, PasswordHash = hash, PasswordSalt = salt };
+        LegalTerms.Apply(user, dto.Consent!, DateTime.UtcNow);
         db.Users.Add(user);
         await db.SaveChangesAsync();
 
@@ -69,11 +79,18 @@ public class AuthService(AppDbContext db, TokenService tokens, GoogleAuthService
 
         if (user is null)
         {
+            // Primeiro acesso: a conta só é criada com o aceite dos termos e a faixa etária.
+            if (dto.Consent is null) return (null, ConsentRequired);
+            var consentError = LegalTerms.Validate(dto.Consent);
+            if (consentError is not null) return (null, consentError);
+
             // O Google nem sempre devolve o nome; nesse caso usa-se a parte local do e-mail.
             var name = payload.Name?.Trim();
             if (string.IsNullOrEmpty(name)) name = email.Split('@')[0];
 
+            // Só nome, e-mail e o identificador do Google: foto, idioma e demais dados do perfil não são guardados.
             user = new User { Name = name, Email = email, GoogleId = googleId };
+            LegalTerms.Apply(user, dto.Consent, DateTime.UtcNow);
             db.Users.Add(user);
         }
         else if (user.GoogleId is null)
@@ -93,6 +110,9 @@ public class AuthService(AppDbContext db, TokenService tokens, GoogleAuthService
     private AuthResponseDto CreateResponse(User user)
     {
         var (token, expiresAt) = tokens.Create(user);
-        return new AuthResponseDto(token, expiresAt, new AuthUserDto(user.Id, user.Name, user.Email));
+        return new AuthResponseDto(token, expiresAt, ToDto(user));
     }
+
+    public static AuthUserDto ToDto(User user) =>
+        new(user.Id, user.Name, user.Email, LegalTerms.IsConsentRequired(user));
 }

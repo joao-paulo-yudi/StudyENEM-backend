@@ -37,6 +37,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.PasswordSalt).HasColumnName("senha_salt");
             e.Property(x => x.GoogleId).HasColumnName("google_id");
             e.Property(x => x.CreatedAt).HasColumnName("data_cadastro");
+            e.Property(x => x.TermsVersion).HasColumnName("versao_termos").HasMaxLength(20);
+            e.Property(x => x.TermsAcceptedAt).HasColumnName("data_aceite_termos");
+            e.Property(x => x.AgeGroup).HasColumnName("faixa_etaria").HasMaxLength(12);
+            e.Property(x => x.GuardianConsent).HasColumnName("consentimento_responsavel");
             e.HasIndex(x => x.Email).IsUnique();
             // No PostgreSQL um índice único ignora os NULLs: contas sem Google não conflitam.
             e.HasIndex(x => x.GoogleId).IsUnique();

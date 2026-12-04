@@ -530,6 +530,11 @@ namespace StudyENEM.API.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AgeGroup")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("faixa_etaria");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("data_cadastro");
@@ -543,6 +548,10 @@ namespace StudyENEM.API.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("google_id");
 
+                    b.Property<bool>("GuardianConsent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("consentimento_responsavel");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
@@ -555,6 +564,15 @@ namespace StudyENEM.API.Data.Migrations
                     b.Property<string>("PasswordSalt")
                         .HasColumnType("text")
                         .HasColumnName("senha_salt");
+
+                    b.Property<DateTime?>("TermsAcceptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("data_aceite_termos");
+
+                    b.Property<string>("TermsVersion")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("versao_termos");
 
                     b.HasKey("Id");
 
