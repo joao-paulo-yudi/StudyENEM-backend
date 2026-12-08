@@ -33,7 +33,7 @@ public static class LegalTerms
             Adult => null,
             Teen when consent.GuardianConsent => null,
             Teen => "Para menores de 18 anos, é preciso confirmar que o responsável legal autorizou o cadastro.",
-            _ => "Informe sua faixa etária. O estudenem não é destinado a menores de 13 anos.",
+            _ => "Informe sua faixa etária. O EstudEnem não é destinado a menores de 13 anos.",
         };
     }
 

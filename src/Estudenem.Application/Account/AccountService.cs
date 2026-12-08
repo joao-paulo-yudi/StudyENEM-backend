@@ -95,7 +95,7 @@ public sealed class AccountService(
         return new
         {
             exportadoEm = clock.GetUtcNow().UtcDateTime,
-            descricao = "Dados pessoais guardados pelo estudenem (LGPD, art. 18, II e V). " +
+            descricao = "Dados pessoais guardados pelo EstudEnem (LGPD, art. 18, II e V). " +
                         "O plano de estudos e os indicadores são recalculados a partir destes simulados.",
             conta = new
             {
