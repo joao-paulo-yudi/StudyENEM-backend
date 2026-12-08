@@ -142,7 +142,7 @@ internal static class ApiServiceCollectionExtensions
         services.AddEndpointsApiExplorer();
         services.AddSwaggerGen(c =>
         {
-            c.SwaggerDoc("v1", new OpenApiInfo { Title = "estudenem API", Version = "v1" });
+            c.SwaggerDoc("v1", new OpenApiInfo { Title = "EstudEnem API", Version = "v1" });
             var xml = Path.Combine(AppContext.BaseDirectory, "Estudenem.Api.xml");
             if (File.Exists(xml)) c.IncludeXmlComments(xml);
             var bearer = new OpenApiSecurityScheme
