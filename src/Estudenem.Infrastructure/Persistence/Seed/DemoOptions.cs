@@ -6,6 +6,12 @@ public sealed class DemoOptions
     public const string Section = "Demo";
 
     /// <summary>
+    /// Falso em produção aberta ao público (Demo__Enabled=false): nenhuma conta de demonstração é criada,
+    /// nem a joao@studyenem.com de senha conhecida. Contas criadas antes continuam no banco.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
     /// Quantidade de contas demo01..demoNN, todas com o mesmo histórico (ambiente de avaliação).
     /// Zero, o padrão, cria só a conta joao@studyenem.com do desenvolvimento.
     /// </summary>

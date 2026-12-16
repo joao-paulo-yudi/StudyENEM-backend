@@ -70,7 +70,8 @@ public sealed class DemoSeeder
     {
         registry.Validate();
         // Sem contas demoNN, o reset apagaria as contas reais do desenvolvimento.
-        if (registry.Options.Accounts == 0)
+        // Com a demonstração desligada a lista fica vazia, e o reset apagaria todas as contas.
+        if (!registry.Options.Enabled || registry.Options.Accounts == 0)
             throw new InvalidOperationException("O reset só existe no ambiente de avaliação (Demo__Accounts maior que zero).");
 
         var accounts = registry.Accounts().ToDictionary(a => a.Email);

@@ -21,6 +21,7 @@ public sealed class DemoAccountRegistry(IOptions<DemoOptions> options) : IDemoAc
     public IReadOnlyList<DemoAccount> Accounts()
     {
         var o = options.Value;
+        if (!o.Enabled) return [];
         List<DemoAccount> accounts = o.Accounts > 0
             ? Enumerable.Range(1, o.Accounts)
                 .Select(i => new DemoAccount($"Estudante Demo {i:00}", $"demo{i:00}@studyenem.com", o.Password))
