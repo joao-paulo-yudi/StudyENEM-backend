@@ -17,7 +17,7 @@ public sealed record Consent(bool AcceptedTerms, string? AgeGroup, bool Guardian
 /// </summary>
 public static class LegalTerms
 {
-    public const string CurrentVersion = "2026-12-04";
+    public const string CurrentVersion = "2026-12-16";
 
     public const string Adult = "adulto";
     public const string Teen = "adolescente";
