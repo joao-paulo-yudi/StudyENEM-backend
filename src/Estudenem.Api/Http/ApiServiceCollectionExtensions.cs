@@ -39,7 +39,13 @@ internal static class ApiServiceCollectionExtensions
         services.AddJwtAuthentication();
         services.AddRateLimiting(configuration);
         services.AddSwagger();
-        services.Configure<ForwardedHeadersOptions>(ForwardedHeadersSetup.Configure);
+        services.Configure<ForwardedHeadersOptions>(o => ForwardedHeadersSetup.Configure(o, configuration));
+        services.AddSiteCompression();
+        services.AddSingleton<SitePageRenderer>();
+        services.AddOptions<AdsOptions>()
+            .Bind(configuration.GetSection(AdsOptions.Section))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         // CORS só existe no desenvolvimento, quando o ng serve (porta 4200) chama a API na porta 8080.
         // No Docker e na avaliação o nginx serve o frontend e a API na mesma origem, sem CORS.
@@ -58,6 +64,7 @@ internal static class ApiServiceCollectionExtensions
     {
         // Primeiro do pipeline: esquema e IP do cliente vêm do proxy (X-Forwarded-Proto/For).
         app.UseForwardedHeaders();
+        app.UseResponseCompression();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
 
@@ -69,12 +76,13 @@ internal static class ApiServiceCollectionExtensions
             app.UseSwaggerUI();
         }
 
-        app.UseStaticFiles(); // wwwroot/midia: imagens das questões
+        app.UseSiteFiles(); // wwwroot: imagens das questões e, na imagem de produção, o Angular
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseRateLimiter();
         app.MapHealthChecks("/health");
         app.MapControllers();
+        app.MapSite();
         return app;
     }
 
