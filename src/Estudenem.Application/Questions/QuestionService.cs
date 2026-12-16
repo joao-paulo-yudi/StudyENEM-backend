@@ -69,4 +69,31 @@ public sealed class QuestionService(IApplicationDbContext db)
             q.TriExclusionReason
         )).ToList();
     }
+
+    /// <summary>Anos com questões, do mais recente ao mais antigo.</summary>
+    public Task<List<int>> GetYearsAsync(CancellationToken ct = default) =>
+        db.Questions.Select(q => q.Year).Distinct().OrderByDescending(y => y).ToListAsync(ct);
+
+    /// <summary>Lista pública das questões de uma prova, na ordem do caderno.</summary>
+    public async Task<List<PublicQuestionSummaryDto>> GetPublicIndexAsync(int year, CancellationToken ct = default) =>
+        (await GetBankAsync(year, null, null, null, ct))
+            .Select(q => new PublicQuestionSummaryDto(
+                QuestionSlug.For(q.Number, q.ForeignLanguage), q.Year, q.Number, q.ForeignLanguage,
+                q.AreaCode, q.AreaName, q.Subject, q.Topic, PlainText.Excerpt(q.Statement, 160)))
+            .ToList();
+
+    /// <summary>Questão da página pública pelo ano e pelo endereço ("42", "3-ingles"); nula se não existir.</summary>
+    public async Task<PublicQuestionDto?> GetPublicQuestionAsync(int year, string slug, CancellationToken ct = default)
+    {
+        if (!QuestionSlug.TryParse(slug, out int number, out string? language)) return null;
+
+        var questions = await GetBankAsync(year, null, null, null, ct);
+        int index = questions.FindIndex(q => q.Number == number && q.ForeignLanguage == language);
+        if (index < 0) return null;
+
+        string? SlugAt(int i) => i >= 0 && i < questions.Count
+            ? QuestionSlug.For(questions[i].Number, questions[i].ForeignLanguage)
+            : null;
+        return new PublicQuestionDto(SlugAt(index)!, questions[index], SlugAt(index - 1), SlugAt(index + 1));
+    }
 }
