@@ -30,3 +30,27 @@ public sealed record QuestionBankItemDto(
     double? TriDifficulty,
     string? TriExclusionReason
 );
+
+// ── Páginas públicas (sem login), indexáveis por buscadores ────────────────
+
+/// <summary>Item da lista pública de questões de uma prova.</summary>
+public sealed record PublicQuestionSummaryDto(
+    string Slug,
+    int Year,
+    int Number,
+    string? ForeignLanguage,
+    string AreaCode,
+    string AreaName,
+    string Subject,
+    string Topic,
+    /// <summary>Começo do enunciado em texto simples.</summary>
+    string Excerpt
+);
+
+/// <summary>Questão da página pública, com os endereços da anterior e da próxima na ordem do caderno.</summary>
+public sealed record PublicQuestionDto(
+    string Slug,
+    QuestionBankItemDto Question,
+    string? PreviousSlug,
+    string? NextSlug
+);
