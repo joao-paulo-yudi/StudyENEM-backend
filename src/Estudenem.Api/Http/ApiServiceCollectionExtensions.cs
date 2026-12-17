@@ -64,6 +64,7 @@ internal static class ApiServiceCollectionExtensions
     {
         // Primeiro do pipeline: esquema e IP do cliente vêm do proxy (X-Forwarded-Proto/For).
         app.UseForwardedHeaders();
+        app.UseMiddleware<CanonicalHostMiddleware>(); // estudenem.com.br → https://www.estudenem.com.br
         app.UseResponseCompression();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
