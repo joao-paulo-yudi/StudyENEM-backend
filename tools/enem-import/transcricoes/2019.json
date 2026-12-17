@@ -1,0 +1,29 @@
+{
+ "descricao": "ENEM 2019, 1ª aplicação: questões ausentes das fontes textuais, transcritas do caderno azul oficial do INEP (ENEM_2019_P1_CAD_07_DIA_2_AZUL.pdf). A numeração é a do caderno azul; o gabarito vem dos microdados. A figura da questão 98 foi recortada do mesmo caderno.",
+ "questoes": [
+  {
+   "numero": 98,
+   "pagina": "Caderno 7, página 4",
+   "enunciado": "Os olhos humanos normalmente têm três tipos de cones responsáveis pela percepção das cores: um tipo para tons vermelhos, um para tons azuis e outro para tons verdes. As diversas cores que enxergamos são o resultado da percepção das cores básicas, como indica a figura.\n\n![Diagrama com três círculos sobrepostos, Vermelho, Verde e Azul. A sobreposição de Vermelho e Verde é Amarelo; de Verde e Azul, Ciano; de Vermelho e Azul, Magenta; e a dos três, no centro, Branco.](transcricoes/2019/q098-cores.png)\n\nA protanopia é um tipo de daltonismo em que há diminuição ou ausência de receptores da cor vermelha. Considere um teste com dois voluntários: uma pessoa com visão normal e outra com caso severo de protanopia. Nesse teste, eles devem escrever a cor dos cartões que lhes são mostrados. São utilizadas as cores indicadas na figura.\n\nPara qual cartão os dois voluntários identificarão a mesma cor?",
+   "alternativas": ["Vermelho.", "Magenta.", "Amarelo.", "Branco.", "Azul."]
+  },
+  {
+   "numero": 100,
+   "pagina": "Caderno 7, página 4",
+   "enunciado": "Um alimento orgânico deve apresentar em sua embalagem o selo de uma instituição certificadora, garantindo ao consumidor que, além de ser um alimento isento de agrotóxicos, também é produzido com técnicas planejadas e controladas. A técnica de produção desses alimentos causa menor impacto aos recursos naturais, contribuindo para melhorar a qualidade de vida das pessoas.\n\nNesse sistema de produção de alimentos vegetais, o controle de insetos é manejado por meio do(a)",
+   "alternativas": [
+    "prática de adubação verde.",
+    "emprego da compostagem.",
+    "controle da irrigação do solo.",
+    "utilização de predadores naturais.",
+    "uso de sementes inoculadas com *Rhizobium*."
+   ]
+  },
+  {
+   "numero": 128,
+   "pagina": "Caderno 7, página 14",
+   "enunciado": "Em 1808, Dalton publicou o seu famoso livro intitulado ***Um novo sistema de filosofia química*** (do original *A New System of Chemical Philosophy*), no qual continha os cinco postulados que serviam como alicerce da primeira teoria atômica da matéria fundamentada no método científico. Esses postulados são numerados a seguir:\n\n1. A matéria é constituída de átomos indivisíveis.\n\n2. Todos os átomos de um dado elemento químico são idênticos em massa e em todas as outras propriedades.\n\n3. Diferentes elementos químicos têm diferentes tipos de átomos; em particular, seus átomos têm diferentes massas.\n\n4. Os átomos são indestrutíveis e nas reações químicas mantêm suas identidades.\n\n5. Átomos de elementos combinam com átomos de outros elementos em proporções de números inteiros pequenos para formar compostos.\n\nApós o modelo de Dalton, outros modelos baseados em outros dados experimentais evidenciaram, entre outras coisas, a natureza elétrica da matéria, a composição e organização do átomo e a quantização da energia no modelo atômico.\n\nOXTOBY, D. W.; GILLIS, H. P.; BUTLER, L. J. **Principles of Modern Chemistry**. Boston: Cengage Learning, 2012 (adaptado).\n\nCom base no modelo atual que descreve o átomo, qual dos postulados de Dalton ainda é considerado correto?",
+   "alternativas": ["1", "2", "3", "4", "5"]
+  }
+ ]
+}

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Importador da prova do ENEM 2022 (1ª aplicação, caderno AZUL) para o estudenem.
+Importador das provas do ENEM (1ª aplicação, caderno AZUL) para o estudenem, uma edição por vez.
 
-Gera:
-  - src/Estudenem.Infrastructure/Persistence/Migrations/Sql/enem_2022.sql   (carga do banco de questões, executada pela
-    migration CargaEnem2022: áreas, habilidades, disciplinas, conteúdos, escala TRI, questões e alternativas)
-  - src/Estudenem.Api/wwwroot/midia/enem/2022/...      (imagens das questões, servidas pelo backend em /midia)
-  - tests/Estudenem.Tests/Dados/tri_validacao_2022.json (padrões de resposta reais de participantes com a nota
-    oficial, usados no teste da TRI; os parâmetros dos itens o teste lê de enem_2022.sql)
+Gera, para cada ano:
+  - src/Estudenem.Infrastructure/Persistence/Migrations/Sql/enem_<ano>.sql   (carga do banco de questões, executada pela
+    migration CargaEnem<ano>: áreas, habilidades, disciplinas, conteúdos, escala TRI, questões e alternativas)
+  - src/Estudenem.Api/wwwroot/midia/enem/<ano>/...      (imagens das questões, servidas pelo backend em /midia)
+  - tests/Estudenem.Tests/Dados/tri_validacao_<ano>.json (padrões de resposta reais de participantes com a nota
+    oficial, usados no teste da TRI; os parâmetros dos itens o teste lê de enem_<ano>.sql)
 
 Requer Python 3.10+ e o Pillow (pip install pillow), usado para otimizar as imagens;
 a opção --auditar requer também o pypdf.
 Veja README.md nesta pasta.
 
-    python tools/enem-import/importar_enem.py [--cache DIR] [--auditar] [--revisao]
+    python tools/enem-import/importar_enem.py [ANO ...] [--cache DIR] [--auditar] [--revisao]
 """
 from __future__ import annotations
 
@@ -33,108 +33,87 @@ import urllib.error
 import urllib.request
 import zipfile
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
 
 import matriz_referencia as mr
+from correcoes import CORRECOES_ALTERNATIVAS, HABILIDADE_MANUAL, REVISAO_MANUAL
 
-ANO = 2022
-URL_ENEMDEV = "https://api.enem.dev/v1/exams/2022/questions?limit=50&offset={offset}"
-URL_MARITACA = "https://huggingface.co/datasets/maritaca-ai/enem/resolve/main/2022.jsonl"
-URL_INEP_ZIP = "https://download.inep.gov.br/microdados/microdados_enem_2022.zip"
-CADERNOS_OFICIAIS = ("ENEM_2022_P1_CAD_01_DIA_1_AZUL.pdf", "ENEM_2022_P1_CAD_07_DIA_2_AZUL.pdf")
+URL_ENEMDEV = "https://api.enem.dev/v1/exams/{ano}/questions?limit=50&offset={offset}"
+URL_MARITACA = "https://huggingface.co/datasets/maritaca-ai/enem/resolve/main/{ano}.jsonl"
+URL_INEP_ZIP = "https://download.inep.gov.br/microdados/microdados_enem_{ano}.zip"
 
-LINHAS_MICRODADOS = 150_000   # linhas lidas do início de MICRODADOS_ENEM_2022.csv
+LINHAS_MICRODADOS = 150_000   # linhas lidas do início do arquivo de participantes dos microdados
 N_CALIBRACAO = 3000           # participantes por área usados na calibração da escala
 N_VALIDACAO_TESTE = 12        # participantes por área exportados para o teste automatizado
-TOTAL_QUESTOES = 185          # 180 questões + 5 da outra língua estrangeira
+RMSE_MAXIMO = 0.5             # acima disso, os parâmetros da área não reproduzem as notas oficiais e ficam fora da TRI
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[2]
 DIR_API = RAIZ_BACKEND / "src" / "Estudenem.Api"
-ARQ_SQL = RAIZ_BACKEND / "src" / "Estudenem.Infrastructure" / "Persistence" / "Migrations" / "Sql" / "enem_2022.sql"
-DIR_MIDIA = DIR_API / "wwwroot" / "midia" / "enem" / "2022"
-URL_MIDIA = "/midia/enem/2022"  # o backend serve essa pasta como arquivo estático
-QUALIDADE_WEBP = 90             # só para as imagens que vêm em JPEG; as PNG são convertidas sem perdas
-ARQ_VALIDACAO = RAIZ_BACKEND / "tests" / "Estudenem.Tests" / "Dados" / "tri_validacao_2022.json"
+DIR_SQL = RAIZ_BACKEND / "src" / "Estudenem.Infrastructure" / "Persistence" / "Migrations" / "Sql"
+DIR_VALIDACAO = RAIZ_BACKEND / "tests" / "Estudenem.Tests" / "Dados"
+QUALIDADE_WEBP = 90             # para as JPEG e as fotografias em PNG; as demais PNG são convertidas sem perdas
+LIMITE_PNG_SEM_PERDAS = 300 * 1024
 
 USER_AGENT = "estudenem-importador/1.0 (TCC IFSP Salto)"
 LINGUA_INEP = {"ingles": "0", "espanhol": "1"}
+NOME_LINGUA = {"ingles": "inglês", "espanhol": "espanhol"}
+FONTE_ENEMDEV, FONTE_MARITACA, FONTE_CADERNO = "enem.dev", "maritaca-ai/enem", "caderno oficial do INEP"
+DESCRICAO_FONTE = {
+    FONTE_ENEMDEV: "API pública enem.dev",
+    FONTE_MARITACA: "maritaca-ai/enem (Hugging Face, licença Apache-2.0)",
+    FONTE_CADERNO: "INEP, caderno azul (transcrição em tools/enem-import/transcricoes)",
+}
+DIR_TRANSCRICOES = Path(__file__).parent / "transcricoes"
 
 # O servidor do INEP não envia a cadeia intermediária do certificado TLS; o urllib
 # não consegue validá-lo. Os arquivos são públicos, então aceitamos o certificado.
 CONTEXTO_INEP = ssl._create_unverified_context()
 
-# Correções feitas na revisão manual da classificação, após a leitura do enunciado completo:
-# (número, língua) → (disciplina, conteúdo).
-REVISAO_MANUAL: dict[tuple[int, str | None], tuple[str, str]] = {
-    # Ciências Humanas
-    (52, None): ("Geografia", "Espaço agrário, indústria e economia"),     # espaço rural e cidade
-    (53, None): ("História", "Brasil Império"),                             # mulheres e leitura no Segundo Reinado
-    (54, None): ("História", "Brasil Império"),                             # trabalhadores na capital do Império
-    (56, None): ("Sociologia", "Tecnologia, mídia e sociedade"),            # exclusão digital na pandemia
-    (57, None): ("Filosofia", "Filosofia moderna e contemporânea"),         # Foucault, Vigiar e punir
-    (58, None): ("História", "Povos indígenas, africanos e diversidade cultural"),
-    (60, None): ("Sociologia", "Tecnologia, mídia e sociedade"),            # celulares e relações humanas
-    (61, None): ("Sociologia", "Trabalho e sociedade"),                     # tecnologia e dublagem
-    (62, None): ("Geografia", "Geopolítica e cartografia"),                 # Mercosul
-    (65, None): ("Sociologia", "Cultura, identidade e movimentos sociais"),
-    (66, None): ("História", "Brasil Império"),                             # lei educacional de 1827
-    (67, None): ("Sociologia", "Cultura, identidade e movimentos sociais"), # movimento por moradia
-    (68, None): ("Geografia", "Geopolítica e cartografia"),                 # estratégia dos EUA
-    (69, None): ("Geografia", "Geopolítica e cartografia"),                 # anexação da Crimeia
-    (72, None): ("Geografia", "Espaço urbano e população"),                 # distância moradia–emprego
-    (78, None): ("Geografia", "Geopolítica e cartografia"),                 # escala cartográfica
-    (84, None): ("Filosofia", "Filosofia moderna e contemporânea"),         # Deleuze
-    (85, None): ("História", "Idade Moderna e Contemporânea"),              # Inquisição, séc. XV–XIX
-    (88, None): ("Filosofia", "Filosofia antiga e medieval"),               # Sêneca
-    (89, None): ("História", "Povos indígenas, africanos e diversidade cultural"),  # sociedades pré-colombianas
-    # Ciências da Natureza
-    (91, None): ("Química", "Oxirredução, eletroquímica e termoquímica"),   # persulfato e TCE
-    (101, None): ("Química", "Química ambiental e energia"),                # etanol de cana-de-açúcar
-    (106, None): ("Química", "Química orgânica"),                           # derivados da penicilamina
-    (109, None): ("Química", "Radioatividade"),                             # meia-vida
-    (117, None): ("Química", "Transformações e reações químicas"),          # CaCO3 + HCl
-    (124, None): ("Química", "Oxirredução, eletroquímica e termoquímica"),  # ozônio como oxidante
-    (133, None): ("Biologia", "Fisiologia humana e animal"),                # sistema imune e tumor
-    (134, None): ("Física", "Ondas, óptica e radiação"),                    # eco sonoro
-    # Matemática
-    (142, None): ("Matemática", "Análise combinatória"),
-    (146, None): ("Matemática", "Equações e inequações"),
-    (150, None): ("Matemática", "Funções"),                                 # trajetória parabólica
-    (153, None): ("Matemática", "Geometria espacial"),
-    (154, None): ("Matemática", "Porcentagem e matemática financeira"),
-    (155, None): ("Matemática", "Análise combinatória"),
-    (169, None): ("Matemática", "Geometria espacial"),
-    (172, None): ("Matemática", "Geometria espacial"),
-    (178, None): ("Matemática", "Geometria espacial"),
-}
 
-# Alternativas corrigidas após a conferência com os cadernos oficiais do INEP (CADERNOS_OFICIAIS;
-# veja a opção --auditar): erros de transcrição da fonte textual. (número, língua) → {letra: texto}.
-CORRECOES_ALTERNATIVAS: dict[tuple[int, str | None], dict[str, str]] = {
-    (1, "espanhol"): {"A": "Difundir a arte iconográfica indígena mexicana."},
-    (4, "espanhol"): {"A": "Descaso diante da problemática de crianças em situação de rua."},
-    (5, "espanhol"): {
-        "A": "Evidenciar a importância de uma rede de apoio para as mães na criação de seus filhos.",
-        "B": "Denunciar a disparidade entre o trabalho das mães de diferentes classes sociais.",
-        "D": "Ratificar a romantização da dedicação das mães na educação das crianças.",
-    },
-    (13, None): {"A": "Apontam o desenvolvimento econômico como solução para ampliar o uso da rede."},
-    (20, None): {"A": "Promovam a melhoria da aptidão física da população, dedicando-se mais tempo aos esportes."},
-    (36, None): {"E": "Responsabilizar os agentes públicos pela demora na tomada de decisões."},
-    (40, None): {"E": "Preocupação do vaqueiro em demonstrar sua virilidade."},
-    (49, None): {"D": "Tectônica de placas."},
-    (50, None): {"D": "Competição entre farmacologia internacional e produtos da fitoterapia."},
-    (60, None): {"E": "Cognitiva, favorecendo a aprendizagem pelas ferramentas virtuais."},
-    (63, None): {"A": "Da nobreza, proveniente da obrigação de proteção ao campesinato livre."},
-    (69, None): {"E": "A expulsão das forças navais ocidentais garantiria a soberania nacional."},
-    (89, None): {"C": "Heranças culturais constituídas em saberes próprios."},
-    (132, None): {"D": "Competição do vírus e da bactéria no hospedeiro."},
-    # A fonte omitiu a alternativa A ("0") e deslocou as letras das demais.
-    (144, None): {"A": "0", "B": "6", "C": "7", "D": "8", "E": "9"},
-    (166, None): {"A": "0", "B": "1", "C": "2", "D": "3", "E": "4"},
-}
+# ── Edições ─────────────────────────────────────────────────────────────────
+def sem_ingles(motivo: str = "a fonte textual não tem as questões de inglês desta edição") -> dict:
+    return {(n, "ingles"): motivo for n in range(1, 6)}
+
+
+@dataclass(frozen=True)
+class Edicao:
+    """
+    Uma edição do ENEM e as fontes do texto das questões. A primeira fonte define a ordem (o caderno de
+    referência); as seguintes só completam as questões que faltam nela. `lacunas` lista as questões que
+    nenhuma fonte tem, com o motivo: a importação falha se faltar alguma outra.
+    """
+    ano: int
+    fontes: tuple[str, ...]
+    lacunas: dict[tuple[int, str | None], str] = field(default_factory=dict)
+
+    @property
+    def arq_sql(self) -> Path: return DIR_SQL / f"enem_{self.ano}.sql"
+    @property
+    def dir_midia(self) -> Path: return DIR_API / "wwwroot" / "midia" / "enem" / str(self.ano)
+    @property
+    def url_midia(self) -> str: return f"/midia/enem/{self.ano}"  # o backend serve essa pasta como arquivo estático
+    @property
+    def arq_validacao(self) -> Path: return DIR_VALIDACAO / f"tri_validacao_{self.ano}.json"
+    @property
+    def url_zip(self) -> str: return URL_INEP_ZIP.format(ano=self.ano)
+
+
+# Desde 2017 a prova tem o formato atual: Linguagens e Humanas no 1º dia, Natureza e Matemática no 2º, e a
+# língua estrangeira nas questões 1 a 5. A enem.dev cobre 2009–2023 (só espanhol); a maritaca-ai, 2022–2024 (inglês).
+# 2024 fica de fora: a única fonte textual (maritaca-ai) traz o texto da prova para ledor, com a matemática por extenso
+# ("fração, numerador…"), algarismos no lugar dos romanos e figuras ausentes; veja o README.
+EDICOES = {e.ano: e for e in [
+    Edicao(2017, (FONTE_ENEMDEV,), sem_ingles()),
+    Edicao(2018, (FONTE_ENEMDEV, FONTE_CADERNO), sem_ingles()),
+    Edicao(2019, (FONTE_ENEMDEV, FONTE_CADERNO), sem_ingles()),
+    Edicao(2020, (FONTE_ENEMDEV, FONTE_CADERNO), sem_ingles()),
+    Edicao(2021, (FONTE_ENEMDEV,), sem_ingles()),
+    Edicao(2022, (FONTE_ENEMDEV, FONTE_MARITACA)),
+    Edicao(2023, (FONTE_ENEMDEV, FONTE_MARITACA, FONTE_CADERNO)),
+]}
 
 # Resíduo de ferramenta de OCR presente em alguns enunciados da enem.dev.
 RE_RESIDUO_OCR = re.compile(r"^[ \t]*#{0,6}[ \t]*Translated[ \t]*\(English\).*$", re.IGNORECASE | re.MULTILINE)
@@ -146,6 +125,9 @@ def limpar_texto(texto: str) -> str:
 # Palavras-chave com 5+ letras que devem casar apenas como palavra inteira
 # (as de até 4 letras já são tratadas assim automaticamente).
 PALAVRA_INTEIRA = {"media", "polar", "lente", "amina", "ester", "folha"}
+
+MOTIVO_PARAMETROS_INCONSISTENTES = ("Os parâmetros publicados pelo INEP para esta área e edição não reproduzem as notas "
+                                    "oficiais dos participantes: item fora do cálculo da nota no EstudEnem")
 
 MOTIVOS_EXCLUSAO = {
     "bisblg": "Correlação bisserial negativa: item desconsiderado pelo INEP no cálculo da nota",
@@ -176,7 +158,7 @@ def http_get(url: str, cabecalhos: dict | None = None, contexto=None, tentativas
 
 class ArquivoRemoto(io.RawIOBase):
     """Arquivo somente leitura sobre HTTP Range: permite abrir um .zip remoto e
-    extrair só os membros desejados, sem baixar os ~600 MB dos microdados."""
+    extrair só os membros desejados, sem baixar os gigabytes dos microdados."""
 
     def __init__(self, url: str):
         self.url, self.pos = url, 0
@@ -202,16 +184,20 @@ class ArquivoRemoto(io.RawIOBase):
         return len(dados)
 
 
+def zip_remoto(url: str) -> zipfile.ZipFile:
+    return zipfile.ZipFile(io.BufferedReader(ArquivoRemoto(url), buffer_size=4 << 20))
+
+
 # ── Coleta das fontes ───────────────────────────────────────────────────────
-def baixar_enemdev(cache: Path) -> list[dict]:
-    arq = cache / "enemdev_2022.json"
+def baixar_enemdev(ed: Edicao, cache: Path) -> list[dict]:
+    arq = cache / f"enemdev_{ed.ano}.json"
     if arq.exists():
         return json.loads(arq.read_text(encoding="utf-8"))
     questoes: dict[tuple, dict] = {}
     offset = 0
     while True:
         for _ in range(10):
-            dados, _ = http_get(URL_ENEMDEV.format(offset=offset))
+            dados, _ = http_get(URL_ENEMDEV.format(ano=ed.ano, offset=offset))
             pagina = json.loads(dados)
             if "questions" in pagina:
                 break
@@ -229,29 +215,36 @@ def baixar_enemdev(cache: Path) -> list[dict]:
     return lista
 
 
-def baixar_maritaca(cache: Path) -> list[dict]:
-    arq = cache / "maritaca_2022.jsonl"
+def baixar_maritaca(ed: Edicao, cache: Path) -> list[dict]:
+    arq = cache / f"maritaca_{ed.ano}.jsonl"
     if not arq.exists():
-        dados, _ = http_get(URL_MARITACA)
+        dados, _ = http_get(URL_MARITACA.format(ano=ed.ano))
         arq.write_bytes(dados)
     return [json.loads(l) for l in arq.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
-def baixar_inep(cache: Path) -> tuple[Path, Path]:
-    itens, amostra = cache / "ITENS_PROVA_2022.csv", cache / "MICRODADOS_ENEM_2022_amostra.csv"
-    if itens.exists() and amostra.exists():
+def baixar_inep(ed: Edicao, cache: Path) -> tuple[Path, Path]:
+    """Itens da prova e o início do arquivo de participantes (MICRODADOS_ENEM_<ano>.csv; RESULTADOS_<ano>.csv desde 2024)."""
+    itens = cache / f"ITENS_PROVA_{ed.ano}.csv"
+    amostras = [cache / f"{nome}_{ed.ano}_amostra.csv" for nome in ("MICRODADOS_ENEM", "RESULTADOS")]
+    amostra = next((a for a in amostras if a.exists()), None)
+    if itens.exists() and amostra:
         return itens, amostra
-    print("Abrindo o zip de microdados do INEP via HTTP Range...")
-    z = zipfile.ZipFile(io.BufferedReader(ArquivoRemoto(URL_INEP_ZIP), buffer_size=4 << 20))
+    print(f"Abrindo o zip de microdados do INEP {ed.ano} via HTTP Range...")
+    z = zip_remoto(ed.url_zip)
     for info in z.infolist():
-        if info.filename.endswith("ITENS_PROVA_2022.csv"):
+        nome = info.filename.rsplit("/", 1)[-1].upper()
+        if nome == f"ITENS_PROVA_{ed.ano}.CSV":
             itens.write_bytes(z.read(info))
-        elif info.filename.endswith("MICRODADOS_ENEM_2022.csv"):
+        elif nome in (f"MICRODADOS_ENEM_{ed.ano}.CSV", f"RESULTADOS_{ed.ano}.CSV"):
+            amostra = cache / f"{nome.removesuffix(f'_{ed.ano}.CSV')}_{ed.ano}_amostra.csv"
             with z.open(info) as origem, open(amostra, "wb") as destino:
                 for n, linha in enumerate(origem):
                     if n > LINHAS_MICRODADOS:
                         break
                     destino.write(linha)
+    if not itens.exists() or not amostra:
+        raise RuntimeError(f"Microdados do ENEM {ed.ano}: arquivo de itens ou de participantes não encontrado")
     return itens, amostra
 
 
@@ -263,21 +256,42 @@ def area_da_posicao(numero: int) -> str:
     raise ValueError(numero)
 
 
+def posicao_no_caderno(r: dict) -> int:
+    """
+    Posição do item na numeração da prova (1 a 180). Os microdados de 2017 numeram cada área a partir de 1, e em
+    Linguagens as questões de inglês ocupam 1–5, as de espanhol 6–10 e as demais 11–50.
+    """
+    pos = int(r["CO_POSICAO"])
+    if r["_relativa"]:
+        if r["SG_AREA"] == "LC":
+            pos = pos - 5 if pos > 5 and (pos > 10 or r["TP_LINGUA"] == LINGUA_INEP["espanhol"]) else pos
+        else:
+            pos += mr.AREAS[r["SG_AREA"]]["inicio"] - 1
+    return pos
+
+
 def ler_itens(arq: Path) -> dict[str, list[dict]]:
     por_caderno: dict[str, list[dict]] = defaultdict(list)
     with open(arq, encoding="latin-1", newline="") as f:
         for r in csv.DictReader(f, delimiter=";"):
             por_caderno[r["CO_PROVA"]].append(r)
     for itens in por_caderno.values():
+        area = itens[0]["SG_AREA"]
+        relativa = area != "LC" and max(int(r["CO_POSICAO"]) for r in itens) <= 45 and mr.AREAS[area]["inicio"] > 1 \
+            or area == "LC" and max(int(r["CO_POSICAO"]) for r in itens) == 50
+        for r in itens:
+            r["_relativa"] = relativa
+            r["CO_POSICAO"] = str(posicao_no_caderno(r))
+            r["TP_LINGUA"] = r.get("TP_LINGUA") or ""
         itens.sort(key=lambda r: (int(r["CO_POSICAO"]), r["TP_LINGUA"]))
     return por_caderno
 
 
-def identificar_caderno(por_caderno, area: str, gabaritos: dict[int, str], lingua_1a5: str) -> str:
-    """Caderno (CO_PROVA) da área cujo gabarito coincide com o da fonte textual."""
+def identificar_caderno(por_caderno, area: str, gabaritos: dict[int, str], lingua_1a5: str) -> tuple[str, int]:
+    """Caderno (CO_PROVA) da área cujo gabarito mais coincide com o da fonte textual, e o número de coincidências."""
     candidatos = []
     for cp, itens in por_caderno.items():
-        if itens[0]["SG_AREA"] != area or itens[0]["IN_ITEM_ADAPTADO"] == "1":
+        if itens[0]["SG_AREA"] != area or itens[0].get("IN_ITEM_ADAPTADO") == "1":
             continue
         acertos = sum(
             1 for r in itens
@@ -286,12 +300,27 @@ def identificar_caderno(por_caderno, area: str, gabaritos: dict[int, str], lingu
         )
         candidatos.append((-acertos, int(cp), cp))
     candidatos.sort()
-    return candidatos[0][2]
+    return candidatos[0][2], -candidatos[0][0]
+
+
+def caderno_azul(por_caderno, cp: str) -> str:
+    """O caderno AZUL da área com os mesmos itens de `cp` (a fonte pode seguir outra cor, como o caderno de Libras)."""
+    if por_caderno[cp][0]["TX_COR"].upper() == "AZUL":
+        return cp
+    itens = {r["CO_ITEM"] for r in por_caderno[cp]}
+    area = por_caderno[cp][0]["SG_AREA"]
+    azuis = [(len(itens & {r["CO_ITEM"] for r in rs}), c) for c, rs in por_caderno.items()
+             if rs[0]["SG_AREA"] == area and rs[0]["TX_COR"].upper() == "AZUL" and rs[0].get("IN_ITEM_ADAPTADO") != "1"]
+    comuns, azul = max(azuis)
+    if comuns < len(itens):
+        raise RuntimeError(f"Nenhum caderno azul tem todos os itens do caderno {cp} ({comuns}/{len(itens)})")
+    return azul
 
 
 # ── Texto e imagens ─────────────────────────────────────────────────────────
-RE_IMG = re.compile(r"!\[([^\]]*)\]\((https?://[^)\s]+)\)")
+RE_IMG = re.compile(r"!\[([^\]]*)\]\(((?:https?://|transcricoes/)[^)\s]+)\)")
 RE_IMG_QUALQUER = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+RE_IMAGEM_QUEBRADA = re.compile(r"\(https?://[^)\s]*broken-image[^)\s]*\)")
 MOJIBAKE = {"�\xad": "í", "�\x81": "Á", "�\x8d": "Í", "�\x8f": "Ï", "�\x90": "Ð", "�\x9d": "Ý"}
 
 
@@ -304,7 +333,8 @@ def corrigir_mojibake(texto: str) -> str:
 def otimizar_imagem(origem: Path, pasta_destino: Path) -> Path:
     """
     Converte a imagem para WebP: sem perdas nas PNG (figuras e gráficos, onde texto fino não pode borrar) e
-    com qualidade 90 nas JPEG, que já vêm compactadas com perdas. Se o WebP ficar maior, mantém o original.
+    com qualidade 90 nas JPEG, que já vêm compactadas com perdas. Uma PNG que passa de 300 KB mesmo sem perdas é
+    uma fotografia: vai com qualidade 90 se isso reduzir o arquivo à metade. Se o WebP ficar maior, mantém o original.
     """
     pasta_destino.mkdir(parents=True, exist_ok=True)
     convertida, mantida = pasta_destino / (origem.stem + ".webp"), pasta_destino / origem.name
@@ -314,31 +344,41 @@ def otimizar_imagem(origem: Path, pasta_destino: Path) -> Path:
         return mantida
 
     with Image.open(origem) as img:
-        tem_alfa = img.mode in ("LA", "RGBA") or "transparency" in img.info
-        buffer = io.BytesIO()
-        opcoes = {"lossless": True} if origem.suffix.lower() == ".png" else {"quality": QUALIDADE_WEBP}
-        img.convert("RGBA" if tem_alfa else "RGB").save(buffer, "WEBP", method=6, **opcoes)
+        tem_alfa = img.mode in ("LA", "RGBA", "PA") or "transparency" in img.info
+        imagem = img.convert("RGBA" if tem_alfa else "RGB")
 
-    if len(buffer.getvalue()) < origem.stat().st_size:
-        convertida.write_bytes(buffer.getvalue())
+    def webp(**opcoes) -> bytes:
+        buffer = io.BytesIO()
+        imagem.save(buffer, "WEBP", method=6, **opcoes)
+        return buffer.getvalue()
+
+    png = origem.suffix.lower() == ".png"
+    dados = webp(lossless=True) if png else webp(quality=QUALIDADE_WEBP)
+    if png and len(dados) > LIMITE_PNG_SEM_PERDAS and len(com_perdas := webp(quality=QUALIDADE_WEBP)) < len(dados) / 2:
+        dados = com_perdas
+
+    if len(dados) < origem.stat().st_size:
+        convertida.write_bytes(dados)
         return convertida
     mantida.write_bytes(origem.read_bytes())
     return mantida
 
 
-def baixar_imagem(url: str, pasta: str, cache: Path) -> str:
+def baixar_imagem(ed: Edicao, url: str, pasta: str, cache: Path) -> str:
     """Baixa a imagem, otimiza e devolve a URL em que a API serve o arquivo final (/midia/...)."""
     nome = url.rsplit("/", 1)[-1]
-    origem = cache / "imagens" / pasta / nome
-    if not origem.exists():
+    origem = cache / "imagens" / str(ed.ano) / pasta / nome
+    if url.startswith("transcricoes/"):
+        origem = Path(__file__).parent / url  # figura recortada do caderno oficial
+    elif not origem.exists():
         dados, _ = http_get(url)
         origem.parent.mkdir(parents=True, exist_ok=True)
         origem.write_bytes(dados)
-    return f"{URL_MIDIA}/{pasta}/{otimizar_imagem(origem, DIR_MIDIA / pasta).name}"
+    return f"{ed.url_midia}/{pasta}/{otimizar_imagem(origem, ed.dir_midia / pasta).name}"
 
 
-def localizar_imagens(texto: str, pasta: str, cache: Path) -> str:
-    return RE_IMG.sub(lambda m: f"![{m.group(1)}]({baixar_imagem(m.group(2), pasta, cache)})", texto)
+def localizar_imagens(ed: Edicao, texto: str, pasta: str, cache: Path) -> str:
+    return RE_IMG.sub(lambda m: f"![{m.group(1)}]({baixar_imagem(ed, m.group(2), pasta, cache)})", texto)
 
 
 def texto_alternativo(descricao: str) -> str:
@@ -346,8 +386,8 @@ def texto_alternativo(descricao: str) -> str:
     return re.sub(r"\s+", " ", d.replace("[", "(").replace("]", ")")).strip()
 
 
-def aplicar_correcoes(numero: int, lingua: str | None, alternativas: list[dict]) -> list[dict]:
-    correcoes = CORRECOES_ALTERNATIVAS.get((numero, lingua))
+def aplicar_correcoes(ano: int, numero: int, lingua: str | None, alternativas: list[dict]) -> list[dict]:
+    correcoes = CORRECOES_ALTERNATIVAS.get(ano, {}).get((numero, lingua))
     if not correcoes:
         return alternativas
     por_letra = {a["letra"]: a["texto"] for a in alternativas}
@@ -355,7 +395,12 @@ def aplicar_correcoes(numero: int, lingua: str | None, alternativas: list[dict])
     return [{"letra": letra, "texto": por_letra[letra]} for letra in sorted(por_letra)]
 
 
-def validar(questoes: list[dict]) -> None:
+def chaves_da_prova() -> list[tuple[int, str | None]]:
+    """As 185 questões de uma edição: 180 e as 5 da outra língua estrangeira."""
+    return [(n, lingua) for n in range(1, 6) for lingua in ("espanhol", "ingles")] + [(n, None) for n in range(6, 181)]
+
+
+def validar(ed: Edicao, questoes: list[dict]) -> None:
     problemas = [
         f"Q{q['numero']} ({q['linguaEstrangeira'] or '-'}): {[a['letra'] for a in q['alternativas']]}"
         for q in questoes
@@ -363,19 +408,44 @@ def validar(questoes: list[dict]) -> None:
     ]
     if problemas:
         raise RuntimeError("Questões sem as cinco alternativas A–E: " + "; ".join(problemas))
-    if len(questoes) != TOTAL_QUESTOES:
-        raise RuntimeError(f"Esperadas {TOTAL_QUESTOES} questões, montadas {len(questoes)}")
+    presentes = {(q["numero"], q["linguaEstrangeira"]) for q in questoes}
+    faltando = [c for c in chaves_da_prova() if c not in presentes and c not in ed.lacunas]
+    if faltando:
+        raise RuntimeError(f"ENEM {ed.ano}: questões sem fonte textual fora das lacunas declaradas: {faltando}")
+    preenchidas = [c for c in ed.lacunas if c in presentes]
+    if preenchidas:
+        raise RuntimeError(f"ENEM {ed.ano}: lacunas declaradas que agora têm fonte (remova de EDICOES): {preenchidas}")
 
 
 # ── Conferência com os cadernos oficiais (--auditar) ────────────────────────
-RE_ALTERNATIVAS_PDF = re.compile(
-    r"A A (.*?) B B (.*?) C C (.*?) D D (.*?) E E (.*?)"
-    r"(?= Questões de| INSTRUÇÕES PARA A REDAÇÃO| RASCUNHO DA REDAÇÃO| LINGUAGENS, CÓDIGOS| CIÊNCIAS HUMANAS E SUAS"
-    r"| CIÊNCIAS DA NATUREZA E SUAS| MATEMÁTICA E SUAS|$)")
+FIM_ALTERNATIVAS_PDF = (r"(?= Questões de| INSTRUÇÕES PARA A REDAÇÃO| RASCUNHO DA REDAÇÃO| LINGUAGENS, CÓDIGOS"
+                        r"| CIÊNCIAS HUMANAS E SUAS| CIÊNCIAS DA NATUREZA E SUAS| MATEMÁTICA E SUAS| \x01|$)")
+# Em geral cada letra sai duplicada no texto extraído ("A A texto"); em algumas páginas, uma vez só ("A texto").
+RE_ALTERNATIVAS_PDF = [
+    re.compile(r"A A (.*?) B B (.*?) C C (.*?) D D (.*?) E E (.*?)" + FIM_ALTERNATIVAS_PDF),
+    re.compile(r"A (.*?) B (.*?) C (.*?) D (.*?) E (.*?)" + FIM_ALTERNATIVAS_PDF),
+]
+# Alguns cadernos (2018, 2023) embutem fontes cujo texto extraído sai com os códigos deslocados de 29 posições
+# ("UHGX]\x03VXD" = "reduz sua"); as letras acentuadas seguem a ordem de glifos da fonte.
+FONTE_DESLOCADA = {"i": "á", "k": "â", "m": "ã", "o": "ç", "p": "é", "q": "ê", "t": "í", "y": "ó", "{": "ô", "~": "ú",
+                   "¿": "fi"}
 
 
-def texto_caderno_oficial(cache: Path, nome: str) -> str:
-    txt = cache / nome.replace(".pdf", ".txt")
+def cadernos_oficiais(ed: Edicao, cache: Path) -> list[Path]:
+    """PDFs dos cadernos azuis da 1ª aplicação, do zip dos microdados."""
+    destinos = [cache / f"ENEM_{ed.ano}_CADERNO_AZUL_DIA_{dia}.pdf" for dia in (1, 2)]
+    if all(d.exists() for d in destinos):
+        return destinos
+    z = zip_remoto(ed.url_zip)
+    for dia, caderno, destino in ((1, 1, destinos[0]), (2, 7, destinos[1])):
+        padrao = re.compile(rf"P1_CAD_0?{caderno}_DIA_{dia}_AZUL\.pdf$", re.IGNORECASE)
+        info = next(i for i in z.infolist() if padrao.search(i.filename))
+        destino.write_bytes(z.read(info))
+    return destinos
+
+
+def texto_caderno_oficial(pdf: Path) -> str:
+    txt = pdf.with_suffix(".txt")
     if txt.exists():
         return txt.read_text(encoding="utf-8")
     try:
@@ -384,23 +454,32 @@ def texto_caderno_oficial(cache: Path, nome: str) -> str:
         logging.getLogger("pypdf").setLevel(logging.ERROR)
     except ImportError:
         raise SystemExit("A opção --auditar requer o pacote pypdf: python -m pip install pypdf")
-    pdf = cache / nome
-    if not pdf.exists():
-        z = zipfile.ZipFile(io.BufferedReader(ArquivoRemoto(URL_INEP_ZIP), buffer_size=4 << 20))
-        pdf.write_bytes(z.read(next(i for i in z.infolist() if i.filename.endswith(nome))))
     texto = "\n".join((pagina.extract_text() or "") for pagina in PdfReader(str(pdf)).pages)
     txt.write_text(texto, encoding="utf-8")
     return texto
 
 
-def blocos_oficiais(texto: str) -> dict[int, list[str]]:
+def decodificar_fonte_deslocada(texto: str) -> str:
+    def palavra(m: re.Match) -> str:
+        s = m.group(0)
+        if not any(0x03 <= ord(c) < 0x20 for c in s):
+            return s
+        return "".join(FONTE_DESLOCADA.get(c) or (chr(ord(c) + 29) if ord(c) < 0x5E else c) for c in s)
+    return re.sub(r"[^ \t\n]+", palavra, texto)
+
+
+def blocos_oficiais(ano: int, texto: str) -> dict[int, list[str]]:
     """Texto de cada questão do caderno, sem marca d'água e rodapés."""
-    texto = re.sub(r"(?:ENEM\s*2022\s*){2,}", " ", texto)
+    texto = decodificar_fonte_deslocada(texto)
+    texto = re.sub(rf"(?:ENEM\s*{ano}\s*){{2,}}", " ", texto)
     texto = re.sub(r"\*\d{6}AZ\d+\*", " ", texto)
     # Rodapé ("CN - 2° dia | Caderno 7 - AZUL - 1ª Aplicação") e o número da página numa linha vizinha;
     # o número precisa estar sozinho na linha para não consumir uma alternativa como "E E 5".
-    texto = re.sub(r"(?:^[ \t]*\d{1,3}[ \t]*\n)?[ \t]*(?:LC|CH|CN|MT)\s*-\s*\d°\s*dia\s*\|\s*Caderno\s*\d+\s*-\s*AZUL"
-                   r"\s*-\s*1ª\s*Aplicação[ \t]*(?:\n[ \t]*\d{1,3}[ \t]*$)?", " ", texto, flags=re.M)
+    texto = re.sub(r"(?:^[ \t]*\d{1,3}[ \t]*\n)?[ \t]*(?:LC|CH|CN|MT)\s*-\s*\d\s*[°º]\s*dia\s*\|\s*Caderno\s*\d+\s*-\s*AZUL"
+                   r"(?:\s*-\s*\d\s*ª\s*Aplicação)?[ \t]*(?:\n[ \t]*\d{1,3}[ \t]*$)?", " ", texto, flags=re.M)
+    # Rodapé desde 2023: "5 –LC • 1º DIA • CADERNO 1 • AZUL –", com o número da página colado ou não.
+    texto = re.sub(r"(?:\b\d{1,3}\s*)?–?\s*(?:(?:LC|CH|CN|MT)\s*•\s*)?\d\s*º\s*DIA\s*•\s*CADERNO\s*\d+\s*•\s*AZUL\s*–?",
+                   " ", texto)
     marcas = [(int(m.group(1)), m.start()) for m in re.finditer(r"QUEST[ÃA]O\s+(\d{1,3})\b", texto)]
     blocos: dict[int, list[str]] = defaultdict(list)
     for i, (numero, inicio) in enumerate(marcas):
@@ -410,11 +489,12 @@ def blocos_oficiais(texto: str) -> dict[int, list[str]]:
 
 
 def alternativas_do_bloco(bloco: str) -> list[str] | None:
-    # No PDF cada alternativa aparece como "A A texto"; usa a última ocorrência (antes podem existir rótulos de figuras).
-    for inicio in reversed([m.start() for m in re.finditer(r"(?<!\S)A A ", bloco)]):
-        m = RE_ALTERNATIVAS_PDF.match(bloco, inicio)
-        if m:
-            return [s.strip() for s in m.groups()]
+    # Usa a última ocorrência do marcador da alternativa A (antes podem existir rótulos de figuras ou o artigo "A").
+    for marcador, padrao in zip(("A A ", "A "), RE_ALTERNATIVAS_PDF):
+        for inicio in reversed([m.start() for m in re.finditer(rf"(?<!\S){marcador}", bloco)]):
+            m = padrao.match(bloco, inicio)
+            if m:
+                return [s.strip() for s in m.groups()]
     return None
 
 
@@ -424,11 +504,11 @@ def normalizar_comparacao(texto: str) -> str:
     return re.sub(r"[^a-z0-9]", "", t)
 
 
-def auditar_alternativas(questoes: list[dict], cache: Path):
+def auditar_alternativas(ed: Edicao, questoes: list[dict], cache: Path):
     """Compara as alternativas montadas com o texto extraído dos cadernos oficiais do INEP."""
     oficial: dict[int, list[str]] = defaultdict(list)
-    for nome in CADERNOS_OFICIAIS:
-        for numero, blocos in blocos_oficiais(texto_caderno_oficial(cache, nome)).items():
+    for pdf in cadernos_oficiais(ed, cache):
+        for numero, blocos in blocos_oficiais(ed.ano, texto_caderno_oficial(pdf)).items():
             oficial[numero] += blocos
     nao_verificaveis, divergencias = [], []
     for q in questoes:
@@ -541,21 +621,36 @@ def eap(tabelas_e_acertos) -> float:
     return sum(GRADE[j] * w[j] for j in range(40)) / sum(w)
 
 
-def calibrar_escalas(por_caderno, arq_amostra: Path, cadernos_azul: dict[str, str]):
+def respostas_da_area(area: str, lingua: str, respostas: str) -> str:
+    """As 45 respostas da área. Em algumas edições TX_RESPOSTAS_LC traz 50 posições: as 5 de inglês e as 5 de espanhol."""
+    if area == "LC" and len(respostas) == 50:
+        return (respostas[:5] if lingua == LINGUA_INEP["ingles"] else respostas[5:10]) + respostas[10:]
+    return respostas
+
+
+def calibrar_escalas(ed: Edicao, por_caderno, arq_amostra: Path, cadernos_azul: dict[str, str], presentes: set):
     """Estima, por área, a transformação linear nota = intercepto + inclinação·θ que
     leva a proficiência EAP (métrica dos parâmetros publicados) à nota oficial."""
     cache_tab: dict = {}
 
+    def sequencia(cp: str, area: str, lingua: str) -> list[dict]:
+        return [r for r in por_caderno[cp] if area != "LC" or int(r["CO_POSICAO"]) > 5 or r["TP_LINGUA"] == lingua]
+
     def itens_do_participante(cp: str, area: str, lingua: str):
         chave = (cp, lingua if area == "LC" else "")
         if chave not in cache_tab:
-            seq = [r for r in por_caderno[cp] if area != "LC" or int(r["CO_POSICAO"]) > 5 or r["TP_LINGUA"] == lingua]
             cache_tab[chave] = [
                 (r["TX_GABARITO"], tabela_log(float(r["NU_PARAM_A"]), float(r["NU_PARAM_B"]), float(r["NU_PARAM_C"])))
                 if r["IN_ITEM_ABAN"] != "1" and r["NU_PARAM_A"] else None
-                for r in seq
+                for r in sequencia(cp, area, lingua)
             ]
         return cache_tab[chave]
+
+    def caderno_completo(cp: str, area: str, lingua: str) -> bool:
+        """O teste só pode reproduzir a nota se todas as questões do participante estiverem no banco."""
+        nome = {v: k for k, v in LINGUA_INEP.items()}.get(lingua)
+        return all((int(r["CO_POSICAO"]), nome if int(r["CO_POSICAO"]) <= 5 and area == "LC" else None) in presentes
+                   for r in sequencia(cp, area, lingua))
 
     amostras = defaultdict(list)
     validacao = defaultdict(list)
@@ -565,10 +660,11 @@ def calibrar_escalas(por_caderno, arq_amostra: Path, cadernos_azul: dict[str, st
                 nota, cp = r[f"NU_NOTA_{area}"], r[f"CO_PROVA_{area}"]
                 if not nota or float(nota) <= 0 or cp not in por_caderno or r["TP_LINGUA"] not in ("0", "1"):
                     continue
-                registro = (cp, r["TP_LINGUA"], r[f"TX_RESPOSTAS_{area}"], float(nota))
+                respostas = respostas_da_area(area, r["TP_LINGUA"], r[f"TX_RESPOSTAS_{area}"])
+                registro = (cp, r["TP_LINGUA"], respostas, float(nota))
                 if len(amostras[area]) < N_CALIBRACAO:
                     amostras[area].append(registro)
-                if cp == cadernos_azul[area]:
+                if cp == cadernos_azul[area] and caderno_completo(cp, area, r["TP_LINGUA"]):
                     validacao[area].append(registro)
 
     escalas, casos_teste = [], []
@@ -585,7 +681,7 @@ def calibrar_escalas(por_caderno, arq_amostra: Path, cadernos_azul: dict[str, st
         intercepto = my - inclinacao * mx
         residuos = [y - (intercepto + inclinacao * x) for x, y in zip(thetas, notas)]
         escalas.append({
-            "area": area, "ano": ANO,
+            "area": area, "ano": ed.ano,
             "intercepto": round(intercepto, 4), "inclinacao": round(inclinacao, 4),
             "participantes": len(thetas),
             "rmse": round(math.sqrt(statistics.fmean(e * e for e in residuos)), 4),
@@ -613,14 +709,14 @@ def motivo_exclusao(texto: str) -> str:
     return f"Item desconsiderado pelo INEP no cálculo da nota ({texto})"
 
 
-def montar_questao(numero, lingua, item, enunciado, alternativas, fonte):
+def montar_questao(ed: Edicao, numero, lingua, item, enunciado, alternativas, fonte):
     area = area_da_posicao(numero)
-    habilidade = int(item["CO_HABILIDADE"])
-    alternativas = aplicar_correcoes(numero, lingua, alternativas)
+    habilidade = int(item["CO_HABILIDADE"] or HABILIDADE_MANUAL[ed.ano][(numero, lingua)][0])
     texto_classificacao = enunciado + "\n" + "\n".join(a["texto"] for a in alternativas)
     disciplina, conteudo, metodo = classificar(area, habilidade, lingua, texto_classificacao)
-    if (numero, lingua) in REVISAO_MANUAL:
-        disciplina, conteudo = REVISAO_MANUAL[(numero, lingua)]
+    revisao = REVISAO_MANUAL.get(ed.ano, {})
+    if (numero, lingua) in revisao:
+        disciplina, conteudo = revisao[(numero, lingua)]
         metodo = "revisão manual"
     excluida = item["IN_ITEM_ABAN"] == "1" or not item["NU_PARAM_A"]
     return {
@@ -644,7 +740,116 @@ def montar_questao(numero, lingua, item, enunciado, alternativas, fonte):
     }
 
 
-# ── Script SQL da carga (executado pela migration CargaEnem2022) ────────────
+def questoes_enemdev(dados: list[dict]) -> list[dict]:
+    """Questões da enem.dev num formato comum às fontes; as imagens ainda apontam para a fonte."""
+    questoes = []
+    for q in dados:
+        enunciado = limpar_texto("\n\n".join(p.strip() for p in (q["context"], q["alternativesIntroduction"]) if p and p.strip()))
+        alternativas = []
+        for a in q["alternatives"]:
+            partes = [a["text"].strip()] if a["text"] and a["text"].strip() else []
+            if a["file"]:
+                partes.append(f"![Alternativa {a['letter']}]({a['file']})")
+            alternativas.append({"letra": a["letter"], "texto": "\n\n".join(partes)})
+        if RE_IMAGEM_QUEBRADA.search(enunciado + "".join(a["texto"] for a in alternativas)):
+            continue  # imagem indisponível na fonte: a questão vem da fonte seguinte, se houver
+        # Em 2020 a questão 5 de espanhol vem sem a língua; o gabarito do INEP confere a atribuição.
+        lingua = q["language"] or ("espanhol" if q["index"] <= 5 else None)
+        questoes.append({"posicao": q["index"], "lingua": lingua, "gabarito": q["correctAlternative"],
+                         "enunciado": enunciado, "alternativas": alternativas})
+    return questoes
+
+
+def questoes_maritaca(dados: list[dict]) -> list[dict]:
+    """Questões do maritaca-ai/enem: as figuras entram no lugar dos marcadores [[placeholder]], com a descrição como texto alternativo."""
+    questoes = []
+    for m in dados:
+        posicao = int(m["id"].split("_")[1])
+        figuras, descricoes = iter(m["figures"]), iter(m["description"])
+        enunciado = corrigir_mojibake(m["question"])
+        while "[[placeholder]]" in enunciado:
+            figura = f"![{texto_alternativo(next(descricoes, ''))}]({next(figuras)})\n\n"
+            enunciado = enunciado.replace("[[placeholder]]", figura, 1)
+        questoes.append({
+            "posicao": posicao, "lingua": "ingles" if posicao <= 5 else None, "gabarito": m["label"],
+            "enunciado": enunciado.strip(),
+            "alternativas": [{"letra": "ABCDE"[i], "texto": corrigir_mojibake(t).strip()} for i, t in enumerate(m["alternatives"])],
+        })
+    return questoes
+
+
+def questoes_transcritas(ed: Edicao) -> list[dict]:
+    """
+    Questões que faltam nas fontes textuais, transcritas do caderno azul oficial (transcricoes/<ano>.json). A
+    numeração já é a do caderno de referência; o gabarito vem dos microdados.
+    """
+    dados = json.loads((DIR_TRANSCRICOES / f"{ed.ano}.json").read_text(encoding="utf-8"))
+    return [{"posicao": q["numero"], "lingua": q.get("lingua"), "gabarito": None, "enunciado": q["enunciado"].strip(),
+             "alternativas": [{"letra": "ABCDE"[i], "texto": t} for i, t in enumerate(q["alternativas"])]}
+            for q in dados["questoes"]]
+
+
+def carregar_fonte(ed: Edicao, fonte: str, cache: Path) -> list[dict]:
+    if fonte == FONTE_ENEMDEV:
+        return questoes_enemdev(baixar_enemdev(ed, cache))
+    if fonte == FONTE_CADERNO:
+        return questoes_transcritas(ed)
+    return questoes_maritaca(baixar_maritaca(ed, cache))
+
+
+def montar_prova(ed: Edicao, por_caderno, cache: Path):
+    """
+    Monta as questões da edição a partir das fontes textuais. Cada fonte segue a ordem de um caderno, identificado
+    comparando a sequência de gabaritos com a dos cadernos dos microdados. A primeira fonte define o caderno de
+    referência; uma questão de outra fonte é levada a ele pelo código do item (CO_ITEM).
+    """
+    fontes = {f: carregar_fonte(ed, f, cache) for f in ed.fontes}
+    cadernos: dict[str, dict[str, str]] = {}
+    for fonte, qs in fontes.items():
+        if fonte == FONTE_CADERNO:
+            continue  # já na numeração do caderno de referência
+        lingua = next(q["lingua"] for q in qs if q["lingua"])
+        gabaritos = {q["posicao"]: q["gabarito"] for q in qs if q["lingua"] in (None, lingua)}
+        cadernos[fonte] = {}
+        for area in mr.AREAS:
+            cp, coincidencias = identificar_caderno(por_caderno, area, gabaritos, LINGUA_INEP[lingua])
+            cadernos[fonte][area] = cp
+            print(f"  {fonte} {area}: caderno {cp} ({por_caderno[cp][0]['TX_COR']}), "
+                  f"{coincidencias}/45 gabaritos coincidentes")
+    referencia = {area: caderno_azul(por_caderno, cp) for area, cp in cadernos[ed.fontes[0]].items()}
+    if referencia != cadernos[ed.fontes[0]]:
+        print(f"  Caderno de referência (AZUL): {referencia}")
+    cadernos[FONTE_CADERNO] = referencia
+
+    questoes: dict[tuple[int, str | None], dict] = {}
+    divergencias = []
+    for fonte, qs in fontes.items():
+        for q in qs:
+            area = area_da_posicao(q["posicao"])
+            tp = LINGUA_INEP[q["lingua"]] if q["lingua"] else ""
+            origem = next(r for r in por_caderno[cadernos[fonte][area]]
+                          if int(r["CO_POSICAO"]) == q["posicao"] and r["TP_LINGUA"] == tp)
+            item = next((r for r in por_caderno[referencia[area]] if r["CO_ITEM"] == origem["CO_ITEM"] and r["TP_LINGUA"] == tp), None)
+            if item is None:
+                continue  # item adaptado (caderno ampliado, ledor...), sem correspondente no caderno azul
+            numero, lingua = int(item["CO_POSICAO"]), q["lingua"]
+            if (numero, lingua) in questoes:
+                continue
+            if q["gabarito"] and item["TX_GABARITO"] in "ABCDE" and item["TX_GABARITO"] != q["gabarito"]:
+                if fonte != ed.fontes[0]:
+                    raise RuntimeError(f"Gabarito divergente na questão {numero} ({fonte}): o mapeamento pelo CO_ITEM falhou?")
+                divergencias.append((numero, q["gabarito"], item["TX_GABARITO"]))
+            pasta = f"q{numero:03d}" + (f"-{lingua}" if lingua else "")
+            enunciado = localizar_imagens(ed, q["enunciado"], pasta, cache)
+            alternativas = [{"letra": a["letra"], "texto": localizar_imagens(ed, a["texto"], pasta, cache)}
+                            for a in aplicar_correcoes(ed.ano, numero, lingua, q["alternativas"])]
+            questoes[(numero, lingua)] = montar_questao(ed, numero, lingua, item, enunciado, alternativas, fonte)
+
+    lista = sorted(questoes.values(), key=lambda q: (q["numero"], q["linguaEstrangeira"] or ""))
+    return lista, referencia, divergencias
+
+
+# ── Script SQL da carga (executado pela migration CargaEnem<ano>) ───────────
 def sql(valor) -> str:
     """Literal SQL do PostgreSQL para textos, números e nulos."""
     if valor is None:
@@ -663,27 +868,63 @@ def linhas_values(linhas: list[list], comentarios: list[str] | None = None) -> s
     return "\n".join(saida)
 
 
-def gerar_sql(areas, habilidades, escalas, questoes) -> str:
+def listar_numeros(numeros: list[int]) -> str:
+    """[1, 2, 3, 4, 5, 34, 174] → "1 a 5, 34 e 174"."""
+    faixas: list[list[int]] = []
+    for n in sorted(numeros):
+        if faixas and n == faixas[-1][1] + 1:
+            faixas[-1][1] = n
+        else:
+            faixas.append([n, n])
+    partes = [f"{a} a {b}" if b - a >= 2 else (f"{a}, {b}" if b > a else str(a)) for a, b in faixas]
+    return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
+
+
+def cobertura(questoes: list[dict]) -> str:
+    """Quais questões vieram de uma fonte: "questões 6 a 180; 1 a 5 de espanhol"."""
+    def rotulo(ns: list[int]) -> str:
+        return "questão " if len(ns) == 1 else "questões "
+    comuns = [q["numero"] for q in questoes if not q["linguaEstrangeira"]]
+    partes = [rotulo(comuns) + listar_numeros(comuns)] if comuns else []
+    for lingua in ("ingles", "espanhol"):
+        ns = [q["numero"] for q in questoes if q["linguaEstrangeira"] == lingua]
+        if ns:
+            partes.append(f"{'' if partes else rotulo(ns)}{listar_numeros(ns)} de {NOME_LINGUA[lingua]}")
+    return "; ".join(partes)
+
+
+def gerar_sql(ed: Edicao, areas, habilidades, escalas, questoes) -> str:
+    ano = ed.ano
     n_questoes = len(questoes)
     n_alternativas = sum(len(q["alternativas"]) for q in questoes)
     disciplinas = [[a["sigla"], d["nome"]] for a in areas for d in a["disciplinas"]]
     conteudos = [[a["sigla"], d["nome"], c] for a in areas for d in a["disciplinas"] for c in d["conteudos"]]
+    fontes_texto = "\n".join(
+        f"--   {DESCRICAO_FONTE[f]}: {'enunciados, alternativas e imagens das ' if i == 0 else ''}"
+        f"{cobertura([q for q in questoes if q['fonteTexto'] == f])}."
+        for i, f in enumerate(ed.fontes))
+    por_motivo = defaultdict(list)
+    for (numero, lingua), motivo in ed.lacunas.items():
+        por_motivo[(lingua, motivo)].append(numero)
+    # Só as edições com alternativas corrigidas pelo caderno oficial citam os cadernos como fonte.
+    cadernos = ("\n--   INEP, cadernos de prova do caderno azul: conferência e correção das alternativas."
+                if CORRECOES_ALTERNATIVAS.get(ano) else "")
+    lacunas = "".join(f"\n-- Fora da carga: questões {listar_numeros(ns)}{' de ' + NOME_LINGUA[l] if l else ''} ({m})."
+                      for (l, m), ns in por_motivo.items())
 
     partes = [f"""-- =============================================================================
--- estudenem · Banco de questões do ENEM {ANO} (1ª aplicação, caderno AZUL)
+-- estudenem · Banco de questões do ENEM {ano} (1ª aplicação, caderno AZUL)
 --
 -- Gerado automaticamente por backend/tools/enem-import/importar_enem.py.
 -- NÃO EDITE MANUALMENTE: altere o importador e gere o arquivo novamente.
--- Executado pela migration CargaEnem{ANO} (Estudenem.Infrastructure/Persistence/Migrations).
+-- Executado pela migration CargaEnem{ano} (Estudenem.Infrastructure/Persistence/Migrations).
 --
 -- Fontes:
---   INEP, Microdados do ENEM {ANO} (ITENS_PROVA_{ANO}.csv): gabarito oficial, habilidade,
+--   INEP, Microdados do ENEM {ano} (ITENS_PROVA_{ano}.csv): gabarito oficial, habilidade,
 --     parâmetros da TRI e itens desconsiderados.
---   API pública enem.dev: enunciados, alternativas e imagens (questões 1 a 180).
---   maritaca-ai/enem (Hugging Face, licença Apache-2.0): questões 1 a 5 de inglês.
---   INEP, cadernos de prova do caderno azul: conferência e correção das alternativas.
+{fontes_texto}{cadernos}
 --   INEP, Matriz de Referência do ENEM: habilidades e objetos de conhecimento.
---
+--{lacunas}{chr(10) + "--" if lacunas else ""}
 -- As chaves estrangeiras são resolvidas por chaves naturais (sigla da área, nomes da
 -- disciplina e do conteúdo, código da habilidade), sem depender de ids gerados.
 -- ON CONFLICT DO NOTHING torna o script idempotente.
@@ -739,7 +980,7 @@ SELECT a.id, d.id, c.id, h.id, v.ano, v.numero, v.dia, v.lingua,
        v.codigo_item, v.enunciado, v.gabarito, v.tri_a, v.tri_b, v.tri_c, v.motivo, v.metodo
 FROM (VALUES
 {linhas_values(
-    [[ANO, q["numero"], q["dia"], q["linguaEstrangeira"], q["area"], q["disciplina"], q["conteudo"], q["habilidade"],
+    [[ano, q["numero"], q["dia"], q["linguaEstrangeira"], q["area"], q["disciplina"], q["conteudo"], q["habilidade"],
       q["coItem"], q["enunciado"], q["gabarito"],
       q["tri"]["a"] if q["tri"] else None, q["tri"]["b"] if q["tri"] else None, q["tri"]["c"] if q["tri"] else None,
       q["motivoExclusaoTri"], q["classificacao"]] for q in questoes],
@@ -757,7 +998,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO alternativa (questao_id, letra, texto)
 SELECT q.id, v.letra, v.texto
 FROM (VALUES
-{linhas_values([[ANO, q["numero"], q["linguaEstrangeira"], alt["letra"], alt["texto"]]
+{linhas_values([[ano, q["numero"], q["linguaEstrangeira"], alt["letra"], alt["texto"]]
                 for q in questoes for alt in q["alternativas"]])}
 ) AS v(ano, numero, lingua, letra, texto)
 JOIN questao q ON q.ano = v.ano AND q.numero = v.numero AND q.lingua_estrangeira IS NOT DISTINCT FROM v.lingua
@@ -766,11 +1007,11 @@ ON CONFLICT DO NOTHING;
         f"""-- Conferência: a migration falha (e é desfeita) se alguma linha não encontrou suas chaves.
 DO $$
 DECLARE
-  total_questoes integer := (SELECT COUNT(*) FROM questao WHERE ano = {ANO});
-  total_alternativas integer := (SELECT COUNT(*) FROM alternativa al JOIN questao q ON q.id = al.questao_id WHERE q.ano = {ANO});
+  total_questoes integer := (SELECT COUNT(*) FROM questao WHERE ano = {ano});
+  total_alternativas integer := (SELECT COUNT(*) FROM alternativa al JOIN questao q ON q.id = al.questao_id WHERE q.ano = {ano});
 BEGIN
   IF total_questoes <> {n_questoes} OR total_alternativas <> {n_alternativas} THEN
-    RAISE EXCEPTION 'Carga do ENEM {ANO} incompleta: % questões e % alternativas (esperado: {n_questoes} e {n_alternativas})',
+    RAISE EXCEPTION 'Carga do ENEM {ano} incompleta: % questões e % alternativas (esperado: {n_questoes} e {n_alternativas})',
       total_questoes, total_alternativas;
   END IF;
 END $$;
@@ -779,89 +1020,42 @@ END $$;
     return "\n".join(partes)
 
 
-def main():
-    sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--cache", type=Path, default=Path(__file__).parent / ".cache")
-    parser.add_argument("--auditar", action="store_true",
-                        help="confere as alternativas com os cadernos oficiais do INEP (requer pypdf)")
-    parser.add_argument("--revisao", action="store_true", help="imprime a classificação de CH, CN e MT para revisão manual")
-    args = parser.parse_args()
-    args.cache.mkdir(parents=True, exist_ok=True)
-
-    enemdev = baixar_enemdev(args.cache)
-    maritaca = baixar_maritaca(args.cache)
-    arq_itens, arq_amostra = baixar_inep(args.cache)
+def importar(ed: Edicao, cache: Path, auditar: bool, revisao: bool) -> None:
+    print(f"\n══ ENEM {ed.ano} ══")
+    arq_itens, arq_amostra = baixar_inep(ed, cache)
     por_caderno = ler_itens(arq_itens)
-    print(f"enem.dev: {len(enemdev)} questões | maritaca: {len(maritaca)} | cadernos INEP: {len(por_caderno)}")
+    questoes, azul, divergencias = montar_prova(ed, por_caderno, cache)
+    validar(ed, questoes)
+    correcoes = CORRECOES_ALTERNATIVAS.get(ed.ano, {})
+    print(f"Questões montadas: {len(questoes)} | por fonte: {dict(Counter(q['fonteTexto'] for q in questoes))} | "
+          f"gabaritos corrigidos pelo INEP: {divergencias} | alternativas corrigidas pelo caderno oficial: "
+          f"{sum(len(c) for c in correcoes.values())} em {len(correcoes)} questões")
+    if ed.lacunas:
+        print(f"Lacunas declaradas (sem fonte textual): {sorted(ed.lacunas, key=lambda c: (c[0], c[1] or ''))}")
 
-    gab_enemdev = {q["index"]: q["correctAlternative"] for q in enemdev}
-    azul = {a: identificar_caderno(por_caderno, a, gab_enemdev, LINGUA_INEP["espanhol"]) for a in mr.AREAS}
-    print("Cadernos correspondentes à ordem da enem.dev:", {a: (cp, por_caderno[cp][0]["TX_COR"]) for a, cp in azul.items()})
-
-    def item_azul(numero: int, lingua: str | None) -> dict:
-        tp = LINGUA_INEP[lingua] if lingua else ""
-        return next(r for r in por_caderno[azul[area_da_posicao(numero)]]
-                    if int(r["CO_POSICAO"]) == numero and r["TP_LINGUA"] == tp)
-
-    questoes = []
-    divergencias = []
-    for q in enemdev:
-        numero, lingua = q["index"], q["language"]
-        pasta = f"q{numero:03d}" + (f"-{lingua}" if lingua else "")
-        item = item_azul(numero, lingua)
-        if item["TX_GABARITO"] in "ABCDE" and item["TX_GABARITO"] != q["correctAlternative"]:
-            divergencias.append((numero, q["correctAlternative"], item["TX_GABARITO"]))
-        enunciado = limpar_texto("\n\n".join(p.strip() for p in (q["context"], q["alternativesIntroduction"]) if p and p.strip()))
-        alternativas = []
-        for a in q["alternatives"]:
-            partes = [a["text"].strip()] if a["text"] and a["text"].strip() else []
-            if a["file"]:
-                partes.append(f"![Alternativa {a['letter']}]({a['file']})")
-            alternativas.append({"letra": a["letter"], "texto": localizar_imagens("\n\n".join(partes), pasta, args.cache)})
-        questoes.append(montar_questao(numero, lingua, item, localizar_imagens(enunciado, pasta, args.cache), alternativas, "enem.dev"))
-
-    # Questões 1–5 de inglês: maritaca-ai/enem segue outro caderno; mapeamos pelo código do item (CO_ITEM).
-    gab_maritaca = {int(m["id"].split("_")[1]): m["label"] for m in maritaca}
-    cp_maritaca = identificar_caderno(por_caderno, "LC", gab_maritaca, LINGUA_INEP["ingles"])
-    for m in maritaca:
-        pos_origem = int(m["id"].split("_")[1])
-        if pos_origem > 5:
-            continue
-        co_item = next(r["CO_ITEM"] for r in por_caderno[cp_maritaca]
-                       if int(r["CO_POSICAO"]) == pos_origem and r["TP_LINGUA"] == "0")
-        item = next(r for r in por_caderno[azul["LC"]] if r["CO_ITEM"] == co_item and r["TP_LINGUA"] == "0")
-        numero = int(item["CO_POSICAO"])
-        if m["label"] != item["TX_GABARITO"]:
-            raise RuntimeError(f"Gabarito divergente na questão {numero} (inglês)")
-        pasta = f"q{numero:03d}-ingles"
-        figuras = iter(m["figures"])
-        descricoes = iter(m["description"])
-        enunciado = corrigir_mojibake(m["question"])
-        while "[[placeholder]]" in enunciado:
-            url = baixar_imagem(next(figuras), pasta, args.cache)
-            enunciado = enunciado.replace("[[placeholder]]", f"![{texto_alternativo(next(descricoes, ''))}]({url})\n\n", 1)
-        alternativas = [{"letra": "ABCDE"[i], "texto": corrigir_mojibake(t).strip()} for i, t in enumerate(m["alternatives"])]
-        questoes.append(montar_questao(numero, "ingles", item, enunciado.strip(), alternativas, "maritaca-ai/enem"))
-
-    questoes.sort(key=lambda q: (q["numero"], q["linguaEstrangeira"] or ""))
-    validar(questoes)
-    corrigidas = sum(len(c) for c in CORRECOES_ALTERNATIVAS.values())
-    print(f"Questões montadas: {len(questoes)} | gabaritos corrigidos pelo INEP: {divergencias} | "
-          f"alternativas corrigidas pelo caderno oficial: {corrigidas} em {len(CORRECOES_ALTERNATIVAS)} questões")
-
-    if args.auditar:
-        nao_verificaveis, diferencas = auditar_alternativas(questoes, args.cache)
+    if auditar:
+        nao_verificaveis, diferencas = auditar_alternativas(ed, questoes, cache)
         print("\n── Conferência das alternativas com os cadernos oficiais do INEP ──")
         print(f"Sem alternativas em texto no PDF (imagens ou fórmulas): {nao_verificaveis}")
         print(f"Divergências: {len(diferencas)}")
         for numero, lingua, letra, fonte, oficial in diferencas:
             print(f"  Q{numero}{' (' + lingua + ')' if lingua else ''} {letra}: montada={fonte!r} | oficial={oficial[:200]!r}")
 
-    escalas, casos_teste = calibrar_escalas(por_caderno, arq_amostra, azul)
+    presentes = {(q["numero"], q["linguaEstrangeira"]) for q in questoes}
+    escalas, casos_teste = calibrar_escalas(ed, por_caderno, arq_amostra, azul, presentes)
     for e in escalas:
         print(f"Escala TRI {e['area']}: nota = {e['intercepto']} + {e['inclinacao']}·θ "
               f"(n={e['participantes']}, RMSE={e['rmse']}, erro máx.={e['erroMaximo']})")
+    # Controle de qualidade: os parâmetros de uma área só entram na TRI se reproduzirem as notas oficiais.
+    inconsistentes = {e["area"] for e in escalas if e["rmse"] > RMSE_MAXIMO}
+    if inconsistentes:
+        print(f"ATENÇÃO: parâmetros de {sorted(inconsistentes)} não reproduzem as notas oficiais "
+              f"(RMSE > {RMSE_MAXIMO}); essas áreas ficam fora da TRI nesta edição")
+        escalas = [e for e in escalas if e["area"] not in inconsistentes]
+        casos_teste = [c for c in casos_teste if c["area"] not in inconsistentes]
+        for q in questoes:
+            if q["area"] in inconsistentes and q["tri"]:
+                q["tri"], q["motivoExclusaoTri"] = None, MOTIVO_PARAMETROS_INCONSISTENTES
 
     usados = defaultdict(lambda: defaultdict(list))
     for q in questoes:
@@ -877,30 +1071,31 @@ def main():
     habilidades = [{"area": a, "codigo": h, "competencia": mr.competencia(a, h), "descricao": d}
                    for a in mr.AREAS for h, d in mr.HABILIDADES[a].items()]
 
-    ARQ_SQL.parent.mkdir(parents=True, exist_ok=True)
-    ARQ_SQL.write_text(gerar_sql(areas, habilidades, escalas, questoes), encoding="utf-8", newline="\n")
+    ed.arq_sql.parent.mkdir(parents=True, exist_ok=True)
+    ed.arq_sql.write_text(gerar_sql(ed, areas, habilidades, escalas, questoes), encoding="utf-8", newline="\n")
 
     # Só os participantes: o teste lê os parâmetros dos itens e as escalas do próprio script de carga.
     validacao = {
-        "descricao": f"Validação da TRI: padrões de resposta reais de participantes do caderno AZUL do ENEM {ANO} "
-                     f"com a nota oficial (microdados do INEP). Os parâmetros dos itens e as escalas estão em {ARQ_SQL.name}.",
+        "descricao": f"Validação da TRI: padrões de resposta reais de participantes do caderno AZUL do ENEM {ed.ano} "
+                     f"com a nota oficial (microdados do INEP). Os parâmetros dos itens e as escalas estão em {ed.arq_sql.name}.",
         "casos": casos_teste,
     }
-    ARQ_VALIDACAO.parent.mkdir(parents=True, exist_ok=True)
-    ARQ_VALIDACAO.write_text(json.dumps(validacao, ensure_ascii=False, indent=1), encoding="utf-8")
+    ed.arq_validacao.parent.mkdir(parents=True, exist_ok=True)
+    ed.arq_validacao.write_text(json.dumps(validacao, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    print(f"\nGerado {ARQ_SQL.relative_to(RAIZ_BACKEND)} ({ARQ_SQL.stat().st_size // 1024} KB, "
+    print(f"Gerado {ed.arq_sql.relative_to(RAIZ_BACKEND)} ({ed.arq_sql.stat().st_size // 1024} KB, "
           f"{len(questoes)} questões, {sum(len(q['alternativas']) for q in questoes)} alternativas)")
-    arquivos = [p for p in DIR_MIDIA.rglob("*") if p.is_file()]
-    print(f"Gravadas {len(arquivos)} imagens em {DIR_MIDIA.relative_to(RAIZ_BACKEND)} "
+    arquivos = [p for p in ed.dir_midia.rglob("*") if p.is_file()]
+    print(f"Gravadas {len(arquivos)} imagens em {ed.dir_midia.relative_to(RAIZ_BACKEND)} "
           f"({sum(p.stat().st_size for p in arquivos) // 1024} KB)")
-    print(f"Gerado {ARQ_VALIDACAO.relative_to(RAIZ_BACKEND)} ({len(casos_teste)} casos)")
+    print(f"Gerado {ed.arq_validacao.relative_to(RAIZ_BACKEND)} ({len(casos_teste)} casos: "
+          f"{dict(Counter(c['area'] for c in casos_teste))})")
     print("Por área/disciplina:", {a: dict(Counter(q["disciplina"] for q in questoes if q["area"] == a)) for a in mr.AREAS})
     print("Método de classificação:", dict(Counter(q["classificacao"] for q in questoes)))
     print("Sem gabarito (anuladas):", [q["numero"] for q in questoes if not q["gabarito"]],
           "| excluídas da TRI:", [q["numero"] for q in questoes if not q["tri"]])
 
-    if args.revisao:
+    if revisao:
         print("\n── Revisão da classificação ──")
         for q in questoes:
             if q["area"] == "LC":
@@ -908,6 +1103,22 @@ def main():
             trecho = normalizar(q["enunciado"])[-150:]
             print(f"{q['numero']:>3} {q['area']} H{q['habilidade']:<2} {q['disciplina'][:10]:<10} | "
                   f"{q['conteudo'][:34]:<34} | {q['classificacao'][:5]} | …{trecho}")
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("anos", nargs="*", type=int, help=f"edições a importar (padrão: todas, {min(EDICOES)}–{max(EDICOES)})")
+    parser.add_argument("--cache", type=Path, default=Path(__file__).parent / ".cache")
+    parser.add_argument("--auditar", action="store_true",
+                        help="confere as alternativas com os cadernos oficiais do INEP (requer pypdf)")
+    parser.add_argument("--revisao", action="store_true", help="imprime a classificação de CH, CN e MT para revisão manual")
+    args = parser.parse_args()
+    args.cache.mkdir(parents=True, exist_ok=True)
+    for ano in args.anos or sorted(EDICOES):
+        if ano not in EDICOES:
+            parser.error(f"edição não suportada: {ano} (disponíveis: {', '.join(map(str, sorted(EDICOES)))})")
+        importar(EDICOES[ano], args.cache, args.auditar, args.revisao)
 
 
 if __name__ == "__main__":

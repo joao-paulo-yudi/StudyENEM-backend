@@ -1,0 +1,17 @@
+{
+ "descricao": "ENEM 2018, 1ª aplicação: questões ausentes das fontes textuais, transcritas do caderno azul oficial do INEP (ENEM_2018_P1_CAD_01_DIA_1_AZUL.pdf). A numeração é a do caderno azul; o gabarito vem dos microdados.",
+ "questoes": [
+  {
+   "numero": 62,
+   "pagina": "Caderno 1, página 24",
+   "enunciado": "A situação demográfica de Israel é muito particular. Desde 1967, a esquerda sionista afirma que Israel deveria se desfazer rapidamente da Cisjordânia e da Faixa de Gaza, argumentando a partir de uma lógica demográfica aparentemente inexorável. Devido à taxa de nascimento árabe ser muito mais elevada, a anexação dos territórios palestinos, formal ou informal, acarretaria dentro de uma ou duas gerações uma maioria árabe “entre o rio e o mar”.\n\nDEMANT, P. Israel: a crise próxima. **História**, n. 2, jul.-dez. 2014.\n\nA preocupação apresentada no texto revela um aspecto da condução política desse Estado identificado ao(à)",
+   "alternativas": [
+    "abdicação da interferência militar em conflito local.",
+    "busca da preeminência étnica sobre o espaço nacional.",
+    "admissão da participação proativa em blocos regionais.",
+    "rompimento com os interesses geopolíticos das potências globais.",
+    "compromisso com as resoluções emanadas dos organismos internacionais."
+   ]
+  }
+ ]
+}
