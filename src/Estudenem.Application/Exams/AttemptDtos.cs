@@ -5,9 +5,11 @@ namespace Estudenem.Application.Exams;
 
 /// <summary>
 /// Configuração do simulado. Mode: "geral" (questões de todas as áreas, na ordem do ENEM)
-/// ou "foco" (uma área via AreaCode ou um conteúdo via TopicId).
+/// ou "foco" (uma área via AreaCode ou um conteúdo via TopicId). Year restringe as questões a uma
+/// edição do ENEM; sem ele, são sorteadas entre todas.
 /// </summary>
-public sealed record StartAttemptDto(string? Mode, int Count, string? AreaCode, int? TopicId, string? ForeignLanguage, bool Timed);
+public sealed record StartAttemptDto(
+    string? Mode, int Count, string? AreaCode, int? TopicId, string? ForeignLanguage, bool Timed, int? Year = null);
 
 /// <summary>Questão apresentada no simulado (sem gabarito).</summary>
 public sealed record ExamQuestionDto(

@@ -20,8 +20,15 @@ public sealed class QuestionService(IApplicationDbContext db)
             .ToListAsync(ct);
 
         var years = await db.Questions.Select(q => q.Year).Distinct().OrderByDescending(y => y).ToListAsync(ct);
+        var languages = await db.Questions
+            .Where(q => q.ForeignLanguage != null)
+            .Select(q => new { q.Year, q.ForeignLanguage })
+            .Distinct()
+            .ToListAsync(ct);
+        var editions = years.Select(y => new EditionDto(y, languages
+            .Where(l => l.Year == y).Select(l => l.ForeignLanguage!).Order().ToList())).ToList();
 
-        return new QuestionCatalogDto(years, areas.Select(a => new AreaCatalogDto(
+        return new QuestionCatalogDto(years, editions, areas.Select(a => new AreaCatalogDto(
             a.Id, a.Code, a.Name,
             a.Subjects.SelectMany(s => s.Topics).Sum(t => counts.GetValueOrDefault(t.Id)),
             a.Subjects.OrderBy(s => s.Name).Select(s => new SubjectDto(

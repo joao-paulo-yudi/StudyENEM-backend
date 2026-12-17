@@ -4,7 +4,9 @@ namespace Estudenem.Application.Questions;
 public sealed record TopicDto(int Id, string Name, int QuestionCount);
 public sealed record SubjectDto(int Id, string Name, List<TopicDto> Topics);
 public sealed record AreaCatalogDto(int Id, string Code, string Name, int QuestionCount, List<SubjectDto> Subjects);
-public sealed record QuestionCatalogDto(List<int> Years, List<AreaCatalogDto> Areas);
+/// <summary>Edição do ENEM no banco e as línguas estrangeiras (questões 1 a 5) que ela tem.</summary>
+public sealed record EditionDto(int Year, List<string> ForeignLanguages);
+public sealed record QuestionCatalogDto(List<int> Years, List<EditionDto> Editions, List<AreaCatalogDto> Areas);
 
 public sealed record AlternativeDto(char Letter, string Text);
 
