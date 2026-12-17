@@ -1,0 +1,293 @@
+{
+ "descricao": "Validação da TRI: padrões de resposta reais de participantes do caderno AZUL do ENEM 2021 com a nota oficial (microdados do INEP). Os parâmetros dos itens e as escalas estão em enem_2021.sql.",
+ "casos": [
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "ABCCBAEEEABBBAEEDBBCBDABDBCDEEECCCAACBBDBEECD",
+   "notaOficial": 298.5
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "BADACECADEBCCBCEDEDCDDCDAADDEEDBBBAACAEDCEEED",
+   "notaOficial": 379.0
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "BAADBCBCAA*DCDBAADCBCAACADDAAEAEAADECBADEBBEE",
+   "notaOficial": 410.2
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "CCBECEDABDAACEDCBADBEBCEECDCACECCDBEAEADDDCCB",
+   "notaOficial": 433.1
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "AEACCDBCEEADEDDDDBBDDDCEEDEAABAEADADAEADDEDAB",
+   "notaOficial": 453.4
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "CBACAABABECDEDEADADCABAAAADDCBBCDBBACAAABBDCC",
+   "notaOficial": 470.6
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "DEBDACBCEEEDBDCAADDBBCBEEDEAABCDCBBAAEECDCDDB",
+   "notaOficial": 486.7
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "CDAEACCCDEADDAABADDCAACBEBDACEBBBDCDCEBAECBAD",
+   "notaOficial": 501.8
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "DAAEABADDEABDBCDDBDCDBAEADECCBADCBBBABACBACAA",
+   "notaOficial": 517.1
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "CCAEADCDDEADEEDDCDBACBBEECEBCAAEAACDABAEBECAE",
+   "notaOficial": 533.6
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "CDCAABBCDEADCBBADDBEABBEEEACCADABBBEACAADBCEB",
+   "notaOficial": 553.9
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "CECAABCCDEADEBBDCBDEABBEDADBCEACABBDAAAECBDDB",
+   "notaOficial": 582.6
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "C............................................",
+   "notaOficial": 328.9
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "AAAEADADBCABEAECCBAAEDDB*EBCEADBDECCDACECEBDA",
+   "notaOficial": 395.5
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "BCCBDEADDBDCAEBECADAADCECBACCCAAECABCEBBCDDDB",
+   "notaOficial": 425.2
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "EDECCBBAAADBCADACBBACAABCDBBDDBCCCAEEBBAABBBC",
+   "notaOficial": 451.4
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "BDBCAEAEDAAEABECBCAABBCBAAACCAAAACAABCABAABBC",
+   "notaOficial": 477.5
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "EADCDAADBBADABEAECDACCACCAADBDCEBADAAAEDBABBA",
+   "notaOficial": 502.0
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "BDECCCDBAACBBBEABDEABBBCBAEBACAEBECBACDECDACB",
+   "notaOficial": 526.2
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "EACCDABAABCBEBEECBCABCACCAEBEDAABCDEBDABACEDA",
+   "notaOficial": 548.5
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "BDBBCCDBBDBEEBEAEBEABEEBCCEBADDEADCABDAAAADDB",
+   "notaOficial": 569.6
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "BABDAADBBDEBEBBACACABCCBCAEBADCACACABABBACEBB",
+   "notaOficial": 591.8
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "BEECCBBBCDDDABBABBCABCEECAEABEDAAABBBBABABADB",
+   "notaOficial": 618.6
+  },
+  {
+   "area": "CH",
+   "lingua": null,
+   "respostas": "BEDCBADBCBDDEBBAEBEDBEECCAEADECABAEABABBCEEDB",
+   "notaOficial": 657.0
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "ADA...D......................................",
+   "notaOficial": 339.9
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "BDDEDBDECCBACECDEABCBBDBEABACDDDAAEDECABACAED",
+   "notaOficial": 387.4
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "BDCDCDADAACEDEAAEAABEECBDDEDDCCCADAEECBDCEBCB",
+   "notaOficial": 409.5
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "CABEDCAECDDDBACEABEABEDDDCEAEBCCBADCDCABCABED",
+   "notaOficial": 428.1
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "ECBBDDBEADCABCBEDBEAAEBECDADDCEEDAACCBAECDBDB",
+   "notaOficial": 444.5
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "ADECBADCADCDDABAADBCEECCCBEDBCECDBABDAACBDDBC",
+   "notaOficial": 460.9
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "CBBCEAEDCEBEEDCDDCBDCADDBCEDBAADDCBACCCBEABCB",
+   "notaOficial": 477.6
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "ACDAABECADEDEACCDADCBECCABBECECDEDBBEDBDEAADC",
+   "notaOficial": 496.0
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "ECECABEEAABDCCBEEAEECEBADEEDEBEDBEBECDDBBCABD",
+   "notaOficial": 517.0
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "AAACACDBACBECCCDADDCBCCCEEBBACACBCABCBAACADED",
+   "notaOficial": 542.8
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "EEDCBBECAECBCECDBDCCBECDAAECDDECACEDCCDBCACDC",
+   "notaOficial": 574.0
+  },
+  {
+   "area": "CN",
+   "lingua": null,
+   "respostas": "EDEBACDADBBBDBACCDABBEEEECEAECCEDCDBCEECBABDA",
+   "notaOficial": 616.5
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "AABADCAECAEABEDADABABBAECEBEACCBBCABCDEEAEECA",
+   "notaOficial": 354.4
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "BADEDCAEBCCEAEADCDECBCBEABDDAEBCBBACBDCDEBACC",
+   "notaOficial": 402.3
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "CECDABDEABDACEBCCEAAEBCDEABDBAEBDABCEDDAEEBCA",
+   "notaOficial": 425.4
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "ABEECADACBDDCEEADBCECCDACDBBDBCCBDCECACBBBEBC",
+   "notaOficial": 445.2
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "EAEEEEBBEEEAAAECEBDDEBCDEDEEDCCEEEBCACAEEDCEE",
+   "notaOficial": 466.0
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "EACBDEAECABCAEECEEABCECAEECCBCBEBADBACBAABBDC",
+   "notaOficial": 488.0
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "CACECCDEBCDABBDECBBACBACDCADCABA*BDCADEBDDEAB",
+   "notaOficial": 513.4
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "CBAECBBCCDDACBDBAECBAEAEEDBBDCEDBDDEADCADBCBD",
+   "notaOficial": 542.6
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "AECEDDCDBDDCCABCECABEBECACCDBAABEDABCCDABEECC",
+   "notaOficial": 574.1
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "EBBEAEDDACECDBDCDEDAADCBDDADABDACBDCDDEABDDBE",
+   "notaOficial": 611.3
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "EEAEDBEDEDACCBDCBCDCCBAEBEACBAEBECCCDCCBAACDD",
+   "notaOficial": 653.2
+  },
+  {
+   "area": "MT",
+   "lingua": null,
+   "respostas": "EBDEDACDDCECCBCDCCCCEEBEBEBCCCCCCDCECCCACCCAE",
+   "notaOficial": 708.6
+  }
+ ]
+}

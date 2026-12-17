@@ -1,0 +1,77 @@
+{
+ "descricao": "Validação da TRI: padrões de resposta reais de participantes do caderno AZUL do ENEM 2017 com a nota oficial (microdados do INEP). Os parâmetros dos itens e as escalas estão em enem_2017.sql.",
+ "casos": [
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "BB.E.........................................",
+   "notaOficial": 300.0
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "DEBEDCABEBCDECEAEBDAACCEBDCDCBBAEEDCAEBADCDAE",
+   "notaOficial": 426.4
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "CDBEECEABDCEEDECBDDEEEEEEDBADBDEAEECEDCAEADCE",
+   "notaOficial": 456.9
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "DDBEBCDCBCBEEDDDEBEEAAEACDAEADCDCBDBABBEDEDEE",
+   "notaOficial": 477.2
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "BDCEADEABEDABEECDEEAADEECDAAABECEBCEEABADEDBD",
+   "notaOficial": 492.6
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "ACADBBCAEAAADDEABCAAAEEEEDBBBDDDDBEEAAEADEDAE",
+   "notaOficial": 506.1
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "ADBCABDBECABBEDCECBCADABCABBBEEADBAEEBEBDBEBB",
+   "notaOficial": 518.2
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "EDBAEBCDECAADCABEEECCEECCDBBEAEBBBCADDEECBDAA",
+   "notaOficial": 529.7
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "DCBDBBDDEDABECDCEDDBEEEACABBDDEADBBBABDCDABCD",
+   "notaOficial": 541.9
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "EBBCABDBECAEDCEDDEEBADECCBBBBDEADEDEAAEDDAAAB",
+   "notaOficial": 555.0
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "BDBCEBDADCABDCECDBEEADEBDEBACAEADBAEAADAEEDCD",
+   "notaOficial": 570.3
+  },
+  {
+   "area": "LC",
+   "lingua": "espanhol",
+   "respostas": "BCBECBDAEBADBCECEBBDAEEDEDBBCDEADBCEAADADDDCB",
+   "notaOficial": 590.1
+  }
+ ]
+}
