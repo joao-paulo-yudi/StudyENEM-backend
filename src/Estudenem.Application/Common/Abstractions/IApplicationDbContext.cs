@@ -21,6 +21,7 @@ public interface IApplicationDbContext
     DbSet<AttemptResult> AttemptResults { get; }
     DbSet<TriScale> TriScales { get; }
     DbSet<StudyResource> StudyResources { get; }
+    DbSet<FoundationalSkill> FoundationalSkills { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

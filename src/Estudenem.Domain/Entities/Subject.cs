@@ -1,6 +1,6 @@
 namespace Estudenem.Domain.Entities;
 
-/// <summary>Disciplina de uma área (tabela <c>disciplina</c>).</summary>
+/// <summary>Componente curricular da BNCC dentro de uma área (tabela <c>disciplina</c>): Física, Língua Portuguesa…</summary>
 public class Subject
 {
     public int Id { get; set; }

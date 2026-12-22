@@ -36,10 +36,12 @@ public class Question
     /// <summary>Motivo pelo qual o INEP desconsiderou o item no cálculo da nota.</summary>
     public string? TriExclusionReason { get; set; }
 
-    /// <summary>Como disciplina/conteúdo foram atribuídos: habilidade, palavras-chave ou revisão manual.</summary>
+    /// <summary>Como o componente curricular e o objeto de conhecimento foram atribuídos: habilidade, palavras-chave ou revisão manual.</summary>
     public string ClassificationMethod { get; set; } = string.Empty;
 
     public ICollection<Alternative> Alternatives { get; set; } = new List<Alternative>();
+    /// <summary>Habilidades fundamentais exigidas pela questão (linha da matriz Q).</summary>
+    public ICollection<FoundationalSkill> FoundationalSkills { get; set; } = new List<FoundationalSkill>();
     public ICollection<AttemptAnswer> Answers { get; set; } = new List<AttemptAnswer>();
 
     [NotMapped]

@@ -130,13 +130,18 @@ public sealed class DemoSeeder
     };
 
     /// <summary>
-    /// Conteúdo em que o aluno erra todas as questões. Fica fora de Matemática de propósito: a área
-    /// mais fraca e o conteúdo prioritário exigem leituras diferentes do painel. O índice de
-    /// dificuldade é a proporção de erros, sem ponderar o tamanho da amostra, então qualquer conteúdo
-    /// com 1 erro em 1 questão também chega a 1,00: errar tudo num conteúdo com muitas respostas é o
-    /// que o põe isolado no topo do plano, já que o empate é decidido pelo total de questões.
+    /// Código do conteúdo em que o aluno erra todas as questões (Eletricidade: circuitos, potência e consumo).
+    /// Fica fora de Matemática de propósito: a área mais fraca e o conteúdo prioritário exigem leituras diferentes
+    /// do painel. Com muitas respostas erradas, o domínio estimado fica perto de zero e o conteúdo abre o plano.
     /// </summary>
-    private const string WeakTopic = "Eletricidade e magnetismo";
+    private const string WeakTopic = "FIS-ELE";
+
+    /// <summary>
+    /// Habilidade fundamental em que o aluno vai pior do que o próprio nível prevê: nas questões com gráfico, a
+    /// proficiência usada no sorteio cai <see cref="WeakSkillPenalty"/>. É o que o diagnóstico deve apontar.
+    /// </summary>
+    private const string WeakSkill = "GRAFICO";
+    private const double WeakSkillPenalty = 1.2;
 
     private static readonly Dictionary<string, int> DemoSecondsPerQuestion = new()
     {
@@ -152,6 +157,7 @@ public sealed class DemoSeeder
         var pool = await db.Questions
             .Include(q => q.Area)
             .Include(q => q.Topic)
+            .Include(q => q.FoundationalSkills)
             .Where(q => q.CorrectOption != null && (q.ForeignLanguage == null || q.ForeignLanguage == ForeignLanguages.English))
             .OrderBy(q => q.Id)
             .ToListAsync(ct);
@@ -179,7 +185,7 @@ public sealed class DemoSeeder
         {
             var spec = specs[i];
             double progress = (double)i / (specs.Length - 1);
-            var candidates = spec.Topic is not null ? pool.Where(q => q.Topic.Name == spec.Topic).ToList()
+            var candidates = spec.Topic is not null ? pool.Where(q => q.Topic.Code == spec.Topic).ToList()
                 : spec.Area is not null ? pool.Where(q => q.Area.Code == spec.Area).ToList()
                 : pool;
             if (candidates.Count == 0) continue;
@@ -202,7 +208,8 @@ public sealed class DemoSeeder
             {
                 var (start, end) = DemoTheta[q.Area.Code];
                 double theta = start + (end - start) * progress;
-                double pCorrect = q.Topic.Name == WeakTopic ? 0
+                if (q.FoundationalSkills.Any(s => s.Code == WeakSkill)) theta -= WeakSkillPenalty;
+                double pCorrect = q.Topic.Code == WeakTopic ? 0
                     : q.HasTriParameters ? TriScorer.Probability(q.TriA!.Value, q.TriB!.Value, q.TriC!.Value, theta)
                     : 0.5;
                 bool correct = rng.NextDouble() < pCorrect;
