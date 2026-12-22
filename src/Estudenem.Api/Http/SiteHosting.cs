@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
+using Estudenem.Application.Materials;
 using Estudenem.Application.Questions;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.StaticFiles;
@@ -60,10 +61,10 @@ internal static partial class SiteHosting
                 $"User-agent: *\nAllow: /\n\nSitemap: {renderer.BaseUrl(request)}/sitemap.xml\n", "text/plain; charset=utf-8"))
             .ExcludeFromDescription();
 
-        app.MapGet("/sitemap.xml", async (HttpContext context, QuestionService questions, CancellationToken ct) =>
+        app.MapGet("/sitemap.xml", async (HttpContext context, QuestionService questions, IMaterialCatalog materials, CancellationToken ct) =>
             {
                 context.Response.Headers.CacheControl = "public, max-age=3600";
-                return Results.Text(await SitemapAsync(renderer.BaseUrl(context.Request), questions, ct),
+                return Results.Text(await SitemapAsync(renderer.BaseUrl(context.Request), questions, materials, ct),
                     "application/xml; charset=utf-8");
             })
             .ExcludeFromDescription();
@@ -76,12 +77,12 @@ internal static partial class SiteHosting
 
         // Rotas do Angular (/home, /enem/2022, ...) recebem o index.html montado para a página;
         // arquivo inexistente (com extensão) dá 404.
-        app.MapFallback("{*path:nonfile}", async (HttpContext context, QuestionService questions, ILogger<SitePageRenderer> logger, CancellationToken ct) =>
+        app.MapFallback("{*path:nonfile}", async (HttpContext context, QuestionService questions, IMaterialCatalog materials, ILogger<SitePageRenderer> logger, CancellationToken ct) =>
         {
             SitePage page;
             try
             {
-                page = await SitePages.DescribeAsync(context.Request.Path, questions, ct);
+                page = await SitePages.DescribeAsync(context.Request.Path, questions, materials, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -94,8 +95,8 @@ internal static partial class SiteHosting
         });
     }
 
-    /// <summary>Páginas públicas para os buscadores: início, provas, cada questão e os documentos legais.</summary>
-    private static async Task<string> SitemapAsync(string baseUrl, QuestionService questions, CancellationToken ct)
+    /// <summary>Páginas públicas para os buscadores: início, provas, cada questão, materiais e os documentos legais.</summary>
+    private static async Task<string> SitemapAsync(string baseUrl, QuestionService questions, IMaterialCatalog materials, CancellationToken ct)
     {
         var paths = new List<string> { "/" };
         foreach (int year in await questions.GetYearsAsync(ct))
@@ -103,6 +104,9 @@ internal static partial class SiteHosting
             paths.Add($"/enem/{year}");
             paths.AddRange((await questions.GetPublicIndexAsync(year, ct)).Select(q => $"/enem/{year}/questao/{q.Slug}"));
         }
+        paths.Add("/materiais");
+        paths.AddRange(materials.All.Select(m => $"/materiais/{m.Code}"));
+        paths.Add("/como-funciona");
         paths.AddRange(["/legal/privacidade", "/legal/termos", "/legal/cookies", "/legal/sobre"]);
 
         var xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
