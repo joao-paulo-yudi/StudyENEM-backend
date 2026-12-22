@@ -103,7 +103,10 @@ internal static class SitePages
         foreach (var alternative in q.Alternatives)
             body.Append($"<li>{E(string.Join(' ', PlainText.Paragraphs(alternative.Text)))}</li>");
         body.Append("</ol>");
-        body.Append($"<p>Habilidade H{q.Skill} da matriz de referência: {E(q.SkillDescription)}</p><nav>");
+        body.Append($"<p>Habilidade H{q.Skill} da matriz de referência: {E(q.SkillDescription)}</p>");
+        if (q.TopicCode is not null)
+            body.Append($"<p><a href=\"/materiais/{E(q.TopicCode)}\">Aula sobre {E(q.Topic)}</a></p>");
+        body.Append("<nav>");
         if (page.PreviousSlug is not null) body.Append($"<a href=\"/enem/{year}/questao/{E(page.PreviousSlug)}\">Questão anterior</a> ");
         body.Append($"<a href=\"/enem/{year}\">Todas as questões do ENEM {year}</a>");
         if (page.NextSlug is not null) body.Append($" <a href=\"/enem/{year}/questao/{E(page.NextSlug)}\">Próxima questão</a>");

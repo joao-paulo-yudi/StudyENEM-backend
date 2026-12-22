@@ -1,3 +1,5 @@
+using Estudenem.Domain.Analytics;
+
 namespace Estudenem.Domain.StudyPlans;
 
 /// <summary>Prioridade de um conteúdo no plano, derivada do domínio estimado (ou do índice de dificuldade).</summary>
@@ -21,6 +23,17 @@ public static class StudyPriorityExtensions
         mastery < 0.4 ? StudyPriority.High
         : mastery < 0.7 ? StudyPriority.Medium
         : StudyPriority.Low;
+
+    /// <summary>
+    /// Faixa de um conteúdo pelo domínio estimado. Com poucas respostas (<see cref="MasteryEstimate.InsufficientEvidence"/>)
+    /// a prioridade fica no máximo média: um erro em uma questão não basta para pôr o conteúdo entre os mais urgentes,
+    /// ao lado de outro em que o estudante errou doze de doze.
+    /// </summary>
+    public static StudyPriority FromMastery(MasteryEstimate estimate)
+    {
+        var priority = FromMastery(estimate.Mastery);
+        return estimate.InsufficientEvidence && priority == StudyPriority.High ? StudyPriority.Medium : priority;
+    }
 
     /// <summary>Rótulo exibido e usado no contrato da API.</summary>
     public static string ToLabel(this StudyPriority priority) => priority switch

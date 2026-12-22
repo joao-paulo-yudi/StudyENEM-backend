@@ -138,10 +138,11 @@ public sealed class DemoSeeder
 
     /// <summary>
     /// Habilidade fundamental em que o aluno vai pior do que o próprio nível prevê: nas questões com gráfico, a
-    /// proficiência usada no sorteio cai <see cref="WeakSkillPenalty"/>. É o que o diagnóstico deve apontar.
+    /// chance de acerto dada pela TRI é multiplicada por <see cref="WeakSkillFactor"/>. É o que o diagnóstico deve
+    /// apontar. (Baixar a proficiência não bastava: nas questões difíceis a chance já fica perto do acerto casual.)
     /// </summary>
     private const string WeakSkill = "GRAFICO";
-    private const double WeakSkillPenalty = 1.2;
+    private const double WeakSkillFactor = 0.2;
 
     private static readonly Dictionary<string, int> DemoSecondsPerQuestion = new()
     {
@@ -208,10 +209,10 @@ public sealed class DemoSeeder
             {
                 var (start, end) = DemoTheta[q.Area.Code];
                 double theta = start + (end - start) * progress;
-                if (q.FoundationalSkills.Any(s => s.Code == WeakSkill)) theta -= WeakSkillPenalty;
                 double pCorrect = q.Topic.Code == WeakTopic ? 0
                     : q.HasTriParameters ? TriScorer.Probability(q.TriA!.Value, q.TriB!.Value, q.TriC!.Value, theta)
                     : 0.5;
+                if (q.FoundationalSkills.Any(s => s.Code == WeakSkill)) pCorrect *= WeakSkillFactor;
                 bool correct = rng.NextDouble() < pCorrect;
                 // Itens mais difíceis tendem a tomar mais tempo.
                 double difficultyFactor = q.TriB.HasValue ? 1 + Math.Clamp(q.TriB.Value - theta, -1, 2) * 0.15 : 1;
