@@ -34,8 +34,12 @@ public static class StudyPlanner
     {
         var ranked = byTopic
             .Select(t => (Topic: t, Mastery: mastery?.GetValueOrDefault(t.TopicId)))
-            .Select(x => (x.Topic, x.Mastery, Need: x.Mastery is null ? x.Topic.DifficultyIndex : 1 - x.Mastery.Mastery))
-            .OrderByDescending(x => x.Need)
+            .Select(x => (x.Topic, x.Mastery,
+                Need: x.Mastery is null ? x.Topic.DifficultyIndex : 1 - x.Mastery.Mastery,
+                Priority: x.Mastery is null ? StudyPriorityExtensions.FromDifficulty(x.Topic.DifficultyIndex) : StudyPriorityExtensions.FromMastery(x.Mastery)))
+            // Primeiro a faixa de prioridade (alta, média, baixa), depois a necessidade de estudo dentro dela.
+            .OrderBy(x => x.Priority)
+            .ThenByDescending(x => x.Need)
             .ThenByDescending(x => x.Topic.Total)
             .ThenBy(x => x.Topic.Topic, PerformanceCalculator.NameOrder)
             .ThenBy(x => x.Topic.TopicId)
@@ -52,7 +56,7 @@ public static class StudyPlanner
                   (x.Mastery.InsufficientEvidence ? " (poucas respostas)" : "");
             return new StudyPlanItem(
                 t.TopicId, t.Topic, t.SubjectId, t.Subject, t.AreaCode,
-                x.Mastery is null ? StudyPriorityExtensions.FromDifficulty(t.DifficultyIndex) : StudyPriorityExtensions.FromMastery(x.Mastery.Mastery),
+                x.Priority,
                 t.DifficultyIndex, (int)Math.Round(t.Percentage), t.Total, reason,
                 index + 1,
                 EstimatedMinutes(x.Need),

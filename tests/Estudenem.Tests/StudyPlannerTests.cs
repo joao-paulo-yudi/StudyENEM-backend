@@ -155,6 +155,32 @@ public class StudyPlannerTests
     }
 
     [Fact]
+    public void PoucasRespostasNaoChegamAPrioridadeAlta()
+    {
+        // 1 erro em 1 questão (domínio 22%, poucas respostas) e 12 erros em 12 (domínio 11%).
+        var topics = new List<TopicPerformance> { Topic(1, "Um erro", "Física", "CN", 1, 0), Topic(2, "Doze erros", "Física", "CN", 12, 0) };
+        var mastery = new Dictionary<int, MasteryEstimate> { [1] = new(0.22, 1, null), [2] = new(0.11, 12, null) };
+
+        var items = StudyPlanner.BuildItems(topics, mastery);
+
+        Assert.Equal([2, 1], items.Select(i => i.TopicId));
+        Assert.Equal("alta", items[0].Priority.ToLabel());
+        Assert.Equal("média", items[1].Priority.ToLabel());
+    }
+
+    [Fact]
+    public void AltaPrioridadeVemAntesMesmoComMenosNecessidade()
+    {
+        // Domínio 35% com evidência suficiente (alta) vem antes de 20% com poucas respostas (média).
+        var topics = new List<TopicPerformance> { Topic(1, "Pouca evidência", "Física", "CN", 2, 0), Topic(2, "Muita evidência", "Física", "CN", 10, 3) };
+        var mastery = new Dictionary<int, MasteryEstimate> { [1] = new(0.2, 2, null), [2] = new(0.35, 10, null) };
+
+        var items = StudyPlanner.BuildItems(topics, mastery);
+
+        Assert.Equal([2, 1], items.Select(i => i.TopicId));
+    }
+
+    [Fact]
     public void HabilidadesFundamentaisEntramNoCronogramaEmDiasSeparados()
     {
         List<SkillFocus> skills = [new(1, "GRAFICO", "Leitura de gráficos"), new(2, "CALCULO", "Cálculos"), new(3, "MAPA", "Mapas")];
