@@ -43,12 +43,24 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
 
         Area? area = null;
         Topic? topic = null;
+        FoundationalSkill? skill = null;
         if (mode == AttemptModes.Focused)
         {
-            if (dto.TopicId is int topicId)
+            if (dto.TopicId is not null || !string.IsNullOrWhiteSpace(dto.TopicCode))
             {
-                topic = await db.Topics.FindAsync([topicId], ct) ?? throw new NotFoundException("Conteúdo não encontrado.");
+                topic = (dto.TopicId is int id
+                            ? await db.Topics.FindAsync([id], ct)
+                            : await db.Topics.FirstOrDefaultAsync(t => t.Code == dto.TopicCode, ct))
+                        ?? throw new NotFoundException("Conteúdo não encontrado.");
+                int topicId = topic.Id;
                 query = query.Where(q => q.TopicId == topicId);
+            }
+            else if (!string.IsNullOrWhiteSpace(dto.FoundationalSkillCode))
+            {
+                skill = await db.FoundationalSkills.FirstOrDefaultAsync(s => s.Code == dto.FoundationalSkillCode, ct)
+                    ?? throw new NotFoundException("Habilidade fundamental não encontrada.");
+                int skillId = skill.Id;
+                query = query.Where(q => q.FoundationalSkills.Any(s => s.Id == skillId));
             }
             else if (!string.IsNullOrWhiteSpace(dto.AreaCode))
             {
@@ -63,7 +75,9 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
         }
 
         var pool = await query.ToListAsync(ct);
-        var selected = QuestionSelector.Select(pool, balanceAreas: mode == AttemptModes.General, dto.Count, Random.Shared);
+        // O treino de uma habilidade fundamental mistura áreas (gráficos aparecem em Matemática, Natureza e Humanas):
+        // as vagas são divididas entre elas, como no simulado geral.
+        var selected = QuestionSelector.Select(pool, balanceAreas: mode == AttemptModes.General || skill is not null, dto.Count, Random.Shared);
         if (selected.Count == 0)
             throw new ConflictException("Não há questões disponíveis para essa configuração.");
 
@@ -73,6 +87,7 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
             Mode = mode,
             AreaId = area?.Id ?? (topic is null ? null : selected[0].AreaId),
             TopicId = topic?.Id,
+            FoundationalSkillId = skill?.Id,
             ForeignLanguage = language,
             StartedAt = clock.GetUtcNow().UtcDateTime,
             TimeLimitSeconds = dto.Timed ? selected.Count * QuestionSelector.SecondsPerQuestion : null,
@@ -161,7 +176,7 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
         )).ToList();
 
         return new AttemptResultDto(
-            attempt.Id, attempt.Mode, attempt.Area?.Code, attempt.Topic?.Name,
+            attempt.Id, attempt.Mode, attempt.Area?.Code, attempt.Topic?.Name ?? attempt.FoundationalSkill?.Name,
             attempt.StartedAt, attempt.FinishedAt!.Value, attempt.TimeTakenSeconds,
             summary.Total, summary.Correct, summary.Percentage, summary.TriAverage,
             summary.ByArea, byTopic, answers);
