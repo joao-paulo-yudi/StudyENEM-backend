@@ -1,3 +1,4 @@
+using Estudenem.Application.Analytics;
 using Estudenem.Application.Common.Abstractions;
 using Estudenem.Application.Common.Exceptions;
 using Estudenem.Application.Exams;
@@ -9,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Estudenem.Application.Dashboard;
 
 /// <summary>Indicadores do dashboard (RF05) e resumo do plano de estudos (RF06).</summary>
-public sealed class DashboardService(IApplicationDbContext db)
+public sealed class DashboardService(IApplicationDbContext db, TimeProvider clock)
 {
     public async Task<PerformanceSummaryDto> GetSummaryAsync(int userId, CancellationToken ct = default)
     {
@@ -27,6 +28,9 @@ public sealed class DashboardService(IApplicationDbContext db)
 
         var scales = PerformanceCalculator.ScaleLookup(await db.TriScales.AsNoTracking().ToListAsync(ct));
         // Questões anuladas pelo INEP (presentes apenas na prova completa) não contam nos indicadores.
+        // O rastreamento do conhecimento precisa da data de cada resposta (fim do simulado).
+        foreach (var attempt in attempts)
+            foreach (var answer in attempt.Answers) answer.Attempt ??= attempt;
         var answers = attempts.SelectMany(a => a.Answers).Where(a => a.Question.CorrectOption != null).ToList();
 
         // Para a proficiência TRI acumulada, cada questão entra uma única vez (resposta mais recente),
@@ -63,7 +67,9 @@ public sealed class DashboardService(IApplicationDbContext db)
 
         var byTopic = PerformanceCalculator.ByTopic(answers);
         // O resumo traz o plano sem as fontes de estudo; a versão completa está em GET /api/studyplan.
-        var studyPlan = StudyPlanner.BuildItems(byTopic).Select(i => StudyPlanItemDto.From(i)).ToList();
+        var studyPlan = StudyPlanner.BuildItems(byTopic,
+                LearnerEvidence.TopicMastery(answers, clock.GetUtcNow().UtcDateTime), LearnerEvidence.TopicCodes(answers))
+            .Select(i => StudyPlanItemDto.From(i)).ToList();
 
         var history = attempts.Select(a => a.ToSummary()).ToList();
 

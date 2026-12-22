@@ -1,6 +1,6 @@
 namespace Estudenem.Domain.StudyPlans;
 
-/// <summary>Prioridade de um conteúdo no plano, derivada do índice de dificuldade.</summary>
+/// <summary>Prioridade de um conteúdo no plano, derivada do domínio estimado (ou do índice de dificuldade).</summary>
 public enum StudyPriority
 {
     High,
@@ -14,6 +14,12 @@ public static class StudyPriorityExtensions
     public static StudyPriority FromDifficulty(double difficultyIndex) =>
         difficultyIndex >= 0.6 ? StudyPriority.High
         : difficultyIndex >= 0.4 ? StudyPriority.Medium
+        : StudyPriority.Low;
+
+    /// <summary>Faixas do domínio estimado: alta abaixo de 40%, média abaixo de 70%.</summary>
+    public static StudyPriority FromMastery(double mastery) =>
+        mastery < 0.4 ? StudyPriority.High
+        : mastery < 0.7 ? StudyPriority.Medium
         : StudyPriority.Low;
 
     /// <summary>Rótulo exibido e usado no contrato da API.</summary>

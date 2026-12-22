@@ -68,6 +68,7 @@ public class StudyPlannerTests
         var days = StudyPlanner.BuildSchedule(StudyPlanner.BuildItems(Difficult())).Select(StudyPlanDayDto.From).ToList();
 
         Assert.All(days.Where(d => d.Day != "Domingo").SelectMany(d => d.Tasks), t => Assert.Equal("treinar", t.Action));
+        Assert.All(days.SelectMany(d => d.Tasks), t => Assert.Null(t.FoundationalSkillId));
         Assert.Equal(["simulado", "revisar"], days[^1].Tasks.Select(t => t.Action));
     }
 
@@ -116,5 +117,60 @@ public class StudyPlannerTests
     public void SemHistoricoOCronogramaFicaVazio()
     {
         Assert.Empty(StudyPlanner.BuildSchedule([]));
+    }
+
+    [Fact]
+    public void ComDominioEstimadoAOrdemSegueANecessidade()
+    {
+        var topics = Difficult();
+        // O domínio estimado inverte a ordem do índice: o conteúdo 8 é o de menor domínio.
+        var mastery = topics.ToDictionary(t => t.TopicId, t => new MasteryEstimate(t.TopicId / 10.0, 10, null));
+
+        var items = StudyPlanner.BuildItems(topics, mastery);
+
+        Assert.Equal(1, items[0].TopicId);
+        Assert.Equal(10, items[0].EstimatedMastery);
+        Assert.Equal("alta", items[0].Priority.ToLabel());
+        Assert.Equal("média", items.Single(i => i.TopicId == 5).Priority.ToLabel());
+        Assert.Contains("domínio estimado 10%", items[0].Reason);
+    }
+
+    [Theory]
+    [InlineData(0.1, "alta")]
+    [InlineData(0.39, "alta")]
+    [InlineData(0.4, "média")]
+    [InlineData(0.69, "média")]
+    [InlineData(0.7, "baixa")]
+    public void PrioridadeSegueAsFaixasDoDominio(double mastery, string expected) =>
+        Assert.Equal(expected, StudyPriorityExtensions.FromMastery(mastery).ToLabel());
+
+    [Fact]
+    public void PoucasRespostasSaoSinalizadas()
+    {
+        var items = StudyPlanner.BuildItems([Topic(1, "X", "Física", "CN", 1, 0)],
+            new Dictionary<int, MasteryEstimate> { [1] = new(0.2, 1, null) });
+
+        Assert.True(items[0].InsufficientEvidence);
+        Assert.Contains("poucas respostas", items[0].Reason);
+    }
+
+    [Fact]
+    public void HabilidadesFundamentaisEntramNoCronogramaEmDiasSeparados()
+    {
+        List<SkillFocus> skills = [new(1, "GRAFICO", "Leitura de gráficos"), new(2, "CALCULO", "Cálculos"), new(3, "MAPA", "Mapas")];
+
+        var schedule = StudyPlanner.BuildSchedule(StudyPlanner.BuildItems(Difficult()), skills);
+        var practice = schedule.SelectMany(d => d.Tasks.Where(t => t.Action == StudyTaskAction.Practice).Select(t => (d.Day, t))).ToList();
+
+        Assert.Equal(StudyPlanner.MaxSkillsPerWeek, practice.Count);
+        Assert.Equal(["Segunda", "Quinta"], practice.Select(p => p.Day));
+        Assert.Equal("GRAFICO", practice[0].t.MaterialCode);
+        Assert.Equal("praticar", StudyPlanDayDto.From(schedule[0]).Tasks.First(t => t.FoundationalSkillId == 1).Action);
+    }
+
+    [Fact]
+    public void SemConteudosAsHabilidadesNaoMontamCronograma()
+    {
+        Assert.Empty(StudyPlanner.BuildSchedule([], [new(1, "GRAFICO", "Leitura de gráficos")]));
     }
 }
