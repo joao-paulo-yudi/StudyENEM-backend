@@ -50,6 +50,22 @@ public class KnowledgeTracingTests
     }
 
     [Fact]
+    public void ErrarSempreNuncaSobeODominio()
+    {
+        // Mesmo em questões dificílimas, cada erro mantém ou baixa o domínio (sem o teto de s, ele subia).
+        double mastery = KnowledgeTracing.InitialMastery;
+        var (guess, slip) = KnowledgeTracing.ItemParameters(1.5, 3.0, 0.25);
+        for (int i = 0; i < 16; i++)
+        {
+            double next = KnowledgeTracing.Update(mastery, false, guess, slip);
+            Assert.True(next <= mastery + 1e-9);
+            mastery = next;
+        }
+        Assert.True(mastery < 0.2);
+        Assert.Equal(KnowledgeTracing.MaxSlip, slip);
+    }
+
+    [Fact]
     public void AcertoCasualEDescuidoVemDaTriDoItem()
     {
         var (guess, slip) = KnowledgeTracing.ItemParameters(2.0, 0.0, 0.2);
@@ -70,6 +86,18 @@ public class KnowledgeTracingTests
         Assert.True(hoje.Mastery > KnowledgeTracing.InitialMastery);
         Assert.Equal(KnowledgeTracing.InitialMastery + 0.5 * (0.9 - KnowledgeTracing.InitialMastery),
             KnowledgeTracing.Forget(0.9, KnowledgeTracing.ForgettingHalfLifeDays), 9);
+    }
+
+    [Fact]
+    public void ErrosAntigosNaoViramDominioComOTempo()
+    {
+        // Sem praticar, o domínio de quem errou tudo não pode subir em direção à suposição inicial.
+        var erros = new[] { Answer(120, false), Answer(119, false), Answer(118, false) };
+        var logoDepois = KnowledgeTracing.Trace(erros, Today.AddDays(-117));
+        var hoje = KnowledgeTracing.Trace(erros, Today);
+
+        Assert.Equal(logoDepois.Mastery, hoje.Mastery);
+        Assert.Equal(0.15, KnowledgeTracing.Forget(0.15, 365));
     }
 
     [Fact]
