@@ -30,7 +30,9 @@ public sealed record QuestionBankItemDto(
     char? CorrectOption,
     /// <summary>Parâmetro b convertido para a escala do ENEM (dificuldade do item).</summary>
     double? TriDifficulty,
-    string? TriExclusionReason
+    string? TriExclusionReason,
+    /// <summary>Código do objeto de conhecimento na BNCC (ex.: MAT-PRO), que também é o endereço da aula.</summary>
+    string? TopicCode = null
 );
 
 // ── Páginas públicas (sem login), indexáveis por buscadores ────────────────

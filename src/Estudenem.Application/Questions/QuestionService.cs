@@ -73,7 +73,8 @@ public sealed class QuestionService(IApplicationDbContext db)
             q.TriB.HasValue && scales.TryGetValue((q.AreaId, q.Year), out var scale)
                 ? Math.Round(TriScorer.DifficultyOnEnemScale(q.TriB.Value, scale))
                 : null,
-            q.TriExclusionReason
+            q.TriExclusionReason,
+            q.Topic.Code
         )).ToList();
     }
 
