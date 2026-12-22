@@ -9,12 +9,15 @@ public class Attempt
     public int UserId { get; set; }
     public User User { get; set; } = null!;
 
-    /// <summary><see cref="AttemptModes.General"/> (todas as áreas, formato ENEM) ou <see cref="AttemptModes.Focused"/> (uma área ou conteúdo).</summary>
+    /// <summary><see cref="AttemptModes.General"/> (todas as áreas, formato ENEM) ou <see cref="AttemptModes.Focused"/> (uma área, um conteúdo ou uma habilidade fundamental).</summary>
     public string Mode { get; set; } = AttemptModes.General;
     public int? AreaId { get; set; }
     public Area? Area { get; set; }
     public int? TopicId { get; set; }
     public Topic? Topic { get; set; }
+    /// <summary>Habilidade fundamental treinada no simulado focado (ex.: leitura de gráficos); nula nos demais.</summary>
+    public int? FoundationalSkillId { get; set; }
+    public FoundationalSkill? FoundationalSkill { get; set; }
     public string? ForeignLanguage { get; set; }
 
     public DateTime StartedAt { get; set; }

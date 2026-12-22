@@ -28,6 +28,10 @@ Arquivos do importador:
 | `correcoes.py` | Correções manuais, por edição: alternativas conferidas com o caderno oficial (`CORRECOES_ALTERNATIVAS`), classificação revista (`REVISAO_MANUAL`) e habilidade de itens sem habilidade nos microdados (`HABILIDADE_MANUAL`) |
 | `transcricoes/<ano>.json` | Questões que nenhuma fonte textual tem, transcritas do caderno azul oficial, e as figuras recortadas dele |
 | `matriz_referencia.py` | Matriz de Referência do ENEM: habilidades H1–H30 e objetos de conhecimento |
+| `taxonomia_bncc.py` | Taxonomia da BNCC usada pela plataforma: os 79 objetos de conhecimento (código, área, componente, unidade temática, habilidades EM13, resumo) e as 12 habilidades fundamentais |
+| `classificar_bncc.py` | Reclassifica as questões pela BNCC e gera a matriz Q (veja [BNCC e matriz Q](#bncc-e-matriz-q)) |
+| `leitor_sql.py` | Lê as questões dos scripts `enem_<ano>.sql` já gerados (usado pelo classificador, sem rede) |
+| `relatorio_bncc.md` | Relatório gerado: questões por objeto de conhecimento e por habilidade fundamental |
 
 ## O banco de questões
 
@@ -169,6 +173,51 @@ O cabeçalho de cada `enem_<ano>.sql` lista quais questões vieram de cada fonte
      por essa revisão.
    - O item 138 de 2021 (anulado) não tem habilidade nos microdados; ela foi atribuída pela leitura do enunciado (`HABILIDADE_MANUAL`).
 8. **Calibração da escala da TRI**, com o controle de qualidade descrito a seguir.
+9. **Reclassificação pela BNCC e matriz Q**, por `classificar_bncc.py`, descrita a seguir. Os scripts
+   `enem_<ano>.sql` continuam com a classificação da Matriz de Referência; a migration `TaxonomiaBncc`, executada
+   depois das cargas, leva tudo para a BNCC.
+
+## BNCC e matriz Q
+
+```bash
+cd backend
+python tools/enem-import/classificar_bncc.py               # gera Sql/bncc_taxonomia.sql e relatorio_bncc.md
+python tools/enem-import/classificar_bncc.py --amostra 30  # imprime 30 questões sorteadas, para conferência manual
+```
+
+O classificador lê os scripts das edições, sem rede, e é determinístico: rodar de novo gera o mesmo arquivo.
+
+**Objeto de conhecimento.** Em Linguagens, a habilidade do INEP define o objeto. Nas outras áreas, o ponto de
+partida é a classificação anterior (que já inclui a revisão manual de 2022); quando um conteúdo antigo foi
+dividido em objetos mais específicos da BNCC, palavras-chave escolhem entre eles. O método de cada questão fica em
+`questao.metodo_classificacao`.
+
+**Matriz Q** (Tatsuoka, 1983). Cada questão recebe as habilidades fundamentais que exige, além do conteúdo:
+
+| Grupo | Habilidades | Principais sinais usados |
+|---|---|---|
+| Leitura | LEITURA, GRAFICO, TABELA, MAPA, IMAGEM | tamanho do texto-base, mais de um texto (Texto I/II), tabelas em Markdown, imagens no enunciado ou nas alternativas, palavras como "gráfico", "mapa", "charge"; em MT, a habilidade H20 (gráficos) |
+| Matemática | CALCULO, PROPORCAO, UNIDADES, ALGEBRA, ESPACIAL | alternativas numéricas ou algébricas, porcentagens, duas ou mais unidades de medida, notação científica, termos de geometria e o objeto de conhecimento (ex.: MAT-PRO → proporção; MAT-GES → visualização espacial) |
+| Raciocínio | ARGUMENTACAO, EXPERIMENTO | termos como "tese", "argumento", "ponto de vista" e habilidades de LC/CH ligadas a argumentação; em CN, termos de experimento ("hipótese", "controle", "variável") |
+
+Cada questão também recebe o **eixo cognitivo** do ENEM, deduzido do verbo da sua habilidade na Matriz de
+Referência. Resultado atual: 2.970 associações, 1,34 habilidade fundamental por questão em média (contagens por
+habilidade em `relatorio_bncc.md`). A associação é **automática e não foi revisada à mão**; antes de usar os
+resultados como evidência, confira uma amostra com `--amostra`.
+
+**Edição nova.** A migration `TaxonomiaBncc` já aplicada não roda de novo, e o script dela confere o total de
+questões. Por isso:
+
+1. importe a edição (`importar_enem.py <ano>`) e crie a migration `CargaEnem<ano>`, como nas outras;
+2. inclua em `taxonomia_bncc.py`/`classificar_bncc.py` as regras que faltarem e gere um script **com outro nome**:
+   `classificar_bncc.py --saida bncc_taxonomia_<ano>.sql` (o `bncc_taxonomia.sql` original precisa continuar igual,
+   para que um banco novo reproduza a sequência de migrations);
+3. crie uma migration que execute esse script (`SqlScript.Load("bncc_taxonomia_<ano>.sql")`), depois da carga. O
+   script é idempotente: renomeações, objetos e componentes usam `ON CONFLICT`, e a reclassificação usa as chaves
+   naturais (ano, número e língua);
+4. se surgir um objeto de conhecimento novo, escreva a aula dele em
+   `src/Estudenem.Infrastructure/Materials/Conteudo/<CÓDIGO>.md` e inclua o script novo no teste
+   `MaterialCatalogTests`, que confere se todo objeto da taxonomia tem a sua aula.
 
 ## TRI: como a nota é calculada
 
@@ -238,6 +287,8 @@ com parâmetros.
 - As constantes de escala foram estimadas a partir dos microdados, não publicadas pelo INEP.
 - Seis áreas (2017 CH, CN e MT; 2018 CN; 2019 MT; 2020 LC) ficam sem nota TRI, pelo controle de qualidade.
 - Em simulados parciais, a nota TRI é uma **estimativa** da proficiência, não a nota que o estudante teria no ENEM completo.
-- A classificação por conteúdo é semiautomática; só a de 2022 passou por revisão manual.
+- A classificação por conteúdo é semiautomática; só a de 2022 passou por revisão manual, e a reclassificação pela BNCC
+  ainda não foi revista.
+- A matriz Q das habilidades fundamentais é automática e não foi validada por especialistas.
 - As alternativas de 2017 a 2021 não puderam ser conferidas automaticamente com os cadernos (texto não extraível).
 - Faltam as questões de inglês de 2017 a 2021 e a edição de 2024.

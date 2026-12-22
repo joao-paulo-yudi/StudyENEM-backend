@@ -17,4 +17,9 @@
     <None Remove="Persistence\Migrations\Sql\*.sql" />
     <EmbeddedResource Include="Persistence\Migrations\Sql\*.sql" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Materiais de estudo da plataforma: uma aula em Markdown por objeto de conhecimento e por habilidade fundamental -->
+    <None Remove="Materials\Conteudo\*.md" />
+    <EmbeddedResource Include="Materials\Conteudo\*.md" />
+  </ItemGroup>
 </Project>

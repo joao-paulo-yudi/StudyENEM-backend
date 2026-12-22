@@ -19,31 +19,64 @@ public static class StudyPlanner
     public const int DailyMinutesTarget = 120;
 
     /// <summary>
-    /// Itens do plano na ordem recebida, que já vem pelo índice de dificuldade
-    /// (<see cref="PerformanceCalculator.ByTopic"/>).
+    /// Itens do plano em ordem de necessidade de estudo.
+    /// <para>
+    /// Com o domínio estimado (<see cref="KnowledgeTracing"/>), a necessidade é 1 − domínio: o modelo já pondera o
+    /// tamanho da amostra, a dificuldade de cada questão e o tempo desde a última prática. Sem ele, a necessidade é o
+    /// índice de dificuldade (proporção de erros), na ordem recebida de <see cref="PerformanceCalculator.ByTopic"/>.
+    /// O índice de dificuldade continua em cada item, como indicador descritivo.
+    /// </para>
     /// </summary>
-    public static List<StudyPlanItem> BuildItems(IEnumerable<TopicPerformance> byTopic) =>
-        byTopic.Select((t, index) =>
+    public static List<StudyPlanItem> BuildItems(
+        IEnumerable<TopicPerformance> byTopic,
+        IReadOnlyDictionary<int, MasteryEstimate>? mastery = null,
+        IReadOnlyDictionary<int, string?>? codes = null)
+    {
+        var ranked = byTopic
+            .Select(t => (Topic: t, Mastery: mastery?.GetValueOrDefault(t.TopicId)))
+            .Select(x => (x.Topic, x.Mastery, Need: x.Mastery is null ? x.Topic.DifficultyIndex : 1 - x.Mastery.Mastery))
+            .OrderByDescending(x => x.Need)
+            .ThenByDescending(x => x.Topic.Total)
+            .ThenBy(x => x.Topic.Topic, PerformanceCalculator.NameOrder)
+            .ThenBy(x => x.Topic.TopicId)
+            .ToList();
+
+        return ranked.Select((x, index) =>
         {
+            var t = x.Topic;
             int wrong = t.Total - t.Correct;
-            string reason = $"{wrong} {(wrong == 1 ? "erro" : "erros")} em {t.Total} {(t.Total == 1 ? "questão" : "questões")} · " +
-                            $"índice de dificuldade {t.DifficultyIndex.ToString("0.00", PtBr)}";
+            string evidence = $"{wrong} {(wrong == 1 ? "erro" : "erros")} em {t.Total} {(t.Total == 1 ? "questão" : "questões")}";
+            string reason = x.Mastery is null
+                ? $"{evidence} · índice de dificuldade {t.DifficultyIndex.ToString("0.00", PtBr)}"
+                : $"{evidence} · domínio estimado {Math.Round(100 * x.Mastery.Mastery)}%" +
+                  (x.Mastery.InsufficientEvidence ? " (poucas respostas)" : "");
             return new StudyPlanItem(
                 t.TopicId, t.Topic, t.SubjectId, t.Subject, t.AreaCode,
-                StudyPriorityExtensions.FromDifficulty(t.DifficultyIndex),
+                x.Mastery is null ? StudyPriorityExtensions.FromDifficulty(t.DifficultyIndex) : StudyPriorityExtensions.FromMastery(x.Mastery.Mastery),
                 t.DifficultyIndex, (int)Math.Round(t.Percentage), t.Total, reason,
                 index + 1,
-                EstimatedMinutes(t.DifficultyIndex),
-                RecommendedQuestions(t.DifficultyIndex));
+                EstimatedMinutes(x.Need),
+                RecommendedQuestions(x.Need),
+                x.Mastery is null ? null : (int)Math.Round(100 * x.Mastery.Mastery),
+                x.Mastery?.InsufficientEvidence ?? false,
+                codes?.GetValueOrDefault(t.TopicId),
+                x.Mastery?.LastPracticed);
         }).ToList();
+    }
 
-    /// <summary>Tempo sugerido: 30 min de base, crescendo até 75 min conforme o índice de dificuldade.</summary>
-    public static int EstimatedMinutes(double difficultyIndex) =>
-        (int)Math.Round((30 + difficultyIndex * 45) / 5) * 5;
+    /// <summary>Tempo sugerido: 30 min de base, crescendo até 75 min conforme a necessidade de estudo (0 a 1).</summary>
+    public static int EstimatedMinutes(double need) =>
+        (int)Math.Round((30 + need * 45) / 5) * 5;
 
-    /// <summary>Treino sugerido, na mesma escala de prioridade do índice de dificuldade.</summary>
-    public static int RecommendedQuestions(double difficultyIndex) =>
-        difficultyIndex >= 0.6 ? 15 : difficultyIndex >= 0.4 ? 10 : 5;
+    /// <summary>Treino sugerido, na mesma escala da necessidade de estudo.</summary>
+    public static int RecommendedQuestions(double need) =>
+        need >= 0.6 ? 15 : need >= 0.4 ? 10 : 5;
+
+    /// <summary>Tempo de cada sessão de prática de uma habilidade fundamental.</summary>
+    public const int SkillPracticeMinutes = 30;
+
+    /// <summary>Quantas habilidades fundamentais o cronograma inclui por semana.</summary>
+    public const int MaxSkillsPerWeek = 2;
 
     /// <summary>
     /// Cronograma da semana. Os conteúdos entram por ordem de prioridade e cada um vai para
@@ -52,16 +85,29 @@ public static class StudyPlanner
     /// quando todos os dias atingem <see cref="DailyMinutesTarget"/>; o domingo fecha a
     /// semana com um simulado e a revisão dos erros.
     /// </summary>
-    public static List<StudyDay> BuildSchedule(IReadOnlyList<StudyPlanItem> items)
+    public static List<StudyDay> BuildSchedule(IReadOnlyList<StudyPlanItem> items, IReadOnlyList<SkillFocus>? skills = null)
     {
         var week = StudyDays.Select(_ => new List<StudyTask>()).ToList();
+
+        // As habilidades fundamentais entram antes dos conteúdos, em dias separados (segunda e quinta): elas atravessam
+        // vários conteúdos, e melhorar a leitura de um gráfico ajuda em todas as questões que têm gráfico.
+        if (items.Count > 0)
+        {
+            foreach (var (skill, index) in (skills ?? []).Take(MaxSkillsPerWeek).Select((s, i) => (s, i)))
+            {
+                week[index * 3].Add(new StudyTask(
+                    null, skill.Name, "Habilidade fundamental", null,
+                    "Estude o material da habilidade na plataforma e resolva 10 questões que a exigem.",
+                    SkillPracticeMinutes, StudyTaskAction.Practice, skill.FoundationalSkillId, skill.Code));
+            }
+        }
 
         foreach (var item in items)
         {
             if (ChooseDay(week, item.AreaCode) is not int day) break;
             week[day].Add(new StudyTask(
                 item.TopicId, item.Topic, item.Subject, item.AreaCode,
-                Activity(item), item.EstimatedMinutes, StudyTaskAction.Train));
+                Activity(item), item.EstimatedMinutes, StudyTaskAction.Train, MaterialCode: item.Code));
         }
 
         var days = week
@@ -106,7 +152,7 @@ public static class StudyPlanner
 
     private static string Activity(StudyPlanItem item) => item.Priority switch
     {
-        StudyPriority.High => $"Assista à videoaula, faça um resumo e resolva {item.RecommendedQuestions} questões.",
+        StudyPriority.High => $"Leia o material da plataforma, faça um resumo e resolva {item.RecommendedQuestions} questões.",
         StudyPriority.Medium => $"Revise a teoria e resolva {item.RecommendedQuestions} questões do conteúdo.",
         _ => $"Treino rápido: {item.RecommendedQuestions} questões para não perder o ritmo.",
     };

@@ -15,6 +15,7 @@ internal sealed class AttemptConfiguration : IEntityTypeConfiguration<Attempt>
         e.Property(x => x.Mode).HasColumnName("tipo");
         e.Property(x => x.AreaId).HasColumnName("area_id");
         e.Property(x => x.TopicId).HasColumnName("conteudo_id");
+        e.Property(x => x.FoundationalSkillId).HasColumnName("componente_id");
         e.Property(x => x.ForeignLanguage).HasColumnName("lingua_estrangeira");
         e.Property(x => x.StartedAt).HasColumnName("data_inicio");
         e.Property(x => x.FinishedAt).HasColumnName("data_fim");
@@ -23,5 +24,6 @@ internal sealed class AttemptConfiguration : IEntityTypeConfiguration<Attempt>
         e.HasOne(x => x.User).WithMany(u => u.Attempts).HasForeignKey(x => x.UserId);
         e.HasOne(x => x.Area).WithMany().HasForeignKey(x => x.AreaId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(x => x.Topic).WithMany().HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne(x => x.FoundationalSkill).WithMany().HasForeignKey(x => x.FoundationalSkillId).OnDelete(DeleteBehavior.Restrict);
     }
 }

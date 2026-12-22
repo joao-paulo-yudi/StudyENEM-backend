@@ -15,7 +15,7 @@ internal static class AttemptMappings
         int correct = results.Sum(r => r.TotalCorrect);
 
         return new AttemptSummaryDto(
-            attempt.Id, attempt.FinishedAt!.Value, attempt.Mode, attempt.Area?.Code, attempt.Topic?.Name,
+            attempt.Id, attempt.FinishedAt!.Value, attempt.Mode, attempt.Area?.Code, attempt.Topic?.Name ?? attempt.FoundationalSkill?.Name,
             total, correct, PerformanceCalculator.Percentage(correct, total),
             PerformanceCalculator.TriAverage(results.Select(r => r.TriScore)),
             attempt.TimeTakenSeconds,
@@ -31,6 +31,7 @@ internal static class AttemptMappings
         attempts
             .Include(a => a.Area)
             .Include(a => a.Topic)
+            .Include(a => a.FoundationalSkill)
             .Include(a => a.Results).ThenInclude(r => r.Area)
             .Where(a => a.UserId == userId && a.FinishedAt != null);
 }
