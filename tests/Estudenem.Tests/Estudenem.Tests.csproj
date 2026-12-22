@@ -17,6 +17,6 @@
     <ProjectReference Include="..\..\src\Estudenem.Api\Estudenem.Api.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <None Update="Dados\tri_validacao_2022.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Dados\tri_validacao_*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

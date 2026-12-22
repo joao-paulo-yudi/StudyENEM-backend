@@ -8,7 +8,7 @@
 -- Fontes:
 --   INEP, Microdados do ENEM 2022 (ITENS_PROVA_2022.csv): gabarito oficial, habilidade,
 --     parâmetros da TRI e itens desconsiderados.
---   API pública enem.dev: enunciados, alternativas e imagens (questões 1 a 180).
+--   API pública enem.dev: enunciados, alternativas e imagens das questões 6 a 180; 1 a 5 de espanhol.
 --   maritaca-ai/enem (Hugging Face, licença Apache-2.0): questões 1 a 5 de inglês.
 --   INEP, cadernos de prova do caderno azul: conferência e correção das alternativas.
 --   INEP, Matriz de Referência do ENEM: habilidades e objetos de conhecimento.

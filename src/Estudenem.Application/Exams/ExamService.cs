@@ -17,16 +17,29 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
         var mode = AttemptModes.Normalize(dto.Mode);
         var language = ForeignLanguages.Normalize(dto.ForeignLanguage);
 
-        // Questões anuladas pelo INEP (sem gabarito) só entram na prova completa, para manter a
-        // numeração original do caderno; elas não contam na correção.
-        bool fullExam = mode == AttemptModes.General && dto.Count >= QuestionSelector.FullExamQuestions;
+        if (dto.Year is int year)
+        {
+            if (!await db.Questions.AnyAsync(q => q.Year == year, ct))
+                throw new NotFoundException($"Não há questões do ENEM {year} no banco.");
+            // Algumas edições só têm as questões 1 a 5 de uma das línguas (veja tools/enem-import/README.md).
+            bool hasLanguageQuestions = mode == AttemptModes.General || dto.AreaCode == "LC";
+            if (hasLanguageQuestions && !await db.Questions.AnyAsync(q => q.Year == year && q.ForeignLanguage == language, ct))
+                throw new InvalidRequestException(
+                    $"O ENEM {year} não tem as questões de {(language == ForeignLanguages.English ? "inglês" : "espanhol")} no banco. Escolha a outra língua estrangeira.");
+        }
+
+        // Prova completa: todas as questões de uma edição, na ordem do caderno. Só nela entram as
+        // questões anuladas pelo INEP (sem gabarito), para manter a numeração original; elas não
+        // contam na correção. Sem edição escolhida, as questões são sorteadas entre todas.
+        bool fullExam = mode == AttemptModes.General && dto.Year.HasValue && dto.Count >= QuestionSelector.FullExamQuestions;
         var query = db.Questions
             .Include(q => q.Area)
             .Include(q => q.Subject)
             .Include(q => q.Topic)
             .Include(q => q.Alternatives)
             .Where(q => (fullExam || q.CorrectOption != null)
-                        && (q.ForeignLanguage == null || q.ForeignLanguage == language));
+                        && (q.ForeignLanguage == null || q.ForeignLanguage == language)
+                        && (dto.Year == null || q.Year == dto.Year));
 
         Area? area = null;
         Topic? topic = null;

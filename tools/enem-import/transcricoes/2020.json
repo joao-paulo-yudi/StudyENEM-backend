@@ -1,0 +1,23 @@
+{
+ "descricao": "ENEM 2020, 1ª aplicação (impressa): questões ausentes das fontes textuais, transcritas do caderno azul oficial do INEP (ENEM_2020_P1_CAD_07_DIA_2_AZUL.pdf). A numeração é a do caderno azul; o gabarito vem dos microdados. A figura da questão 168 foi recortada do mesmo caderno.",
+ "questoes": [
+  {
+   "numero": 144,
+   "pagina": "Caderno 7, página 18",
+   "enunciado": "Uma torneira está gotejando água em um balde com capacidade de 18 litros. No instante atual, o balde se encontra com ocupação de 50% de sua capacidade. A cada segundo caem 5 gotas de água da torneira, e uma gota é formada, em média, por 5 × 10⁻² mL de água.\n\nQuanto tempo, em hora, será necessário para encher completamente o balde, partindo do instante atual?",
+   "alternativas": ["2 × 10¹", "1 × 10¹", "2 × 10⁻²", "1 × 10⁻²", "1 × 10⁻³"]
+  },
+  {
+   "numero": 168,
+   "pagina": "Caderno 7, página 26",
+   "enunciado": "Num recipiente com a forma de paralelepípedo reto-retângulo, colocou-se água até a altura de 8 cm e um objeto, que ficou flutuando na superfície da água.\n\nPara retirar o objeto de dentro do recipiente, a altura da coluna de água deve ser de, pelo menos, 15 cm. Para a coluna de água chegar até essa altura, é necessário colocar dentro do recipiente bolinhas de volume igual a 6 cm³ cada, que ficarão totalmente submersas.\n\n![Recipiente em forma de paralelepípedo com base de 4 cm por 3 cm e altura de 17 cm, com água até a altura de 8 cm e um objeto flutuando na superfície.](transcricoes/2020/q168-recipiente.png)\n\nO número mínimo de bolinhas necessárias para que se possa retirar o objeto que flutua na água, seguindo as instruções dadas, é de",
+   "alternativas": ["14.", "16.", "18.", "30.", "34."]
+  },
+  {
+   "numero": 179,
+   "pagina": "Caderno 7, página 31",
+   "enunciado": "Um pé de eucalipto em idade adequada para o corte rende, em média, 20 mil folhas de papel A4. A densidade superficial do papel A4, medida pela razão da massa de uma folha desse papel por sua área, é de 75 gramas por metro quadrado, e a área de uma folha de A4 é 0,062 metro quadrado.\n\nDisponível em: http://revistagalileu.globo.com. Acesso em: 28 fev. 2013 (adaptado).\n\nNessas condições, quantos quilogramas de papel rende, em média, um pé de eucalipto?",
+   "alternativas": ["4 301", "1 500", "930", "267", "93"]
+  }
+ ]
+}
