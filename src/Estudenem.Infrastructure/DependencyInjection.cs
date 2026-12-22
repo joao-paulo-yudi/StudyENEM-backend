@@ -1,4 +1,6 @@
 using Estudenem.Application.Common.Abstractions;
+using Estudenem.Application.Materials;
+using Estudenem.Infrastructure.Materials;
 using Estudenem.Infrastructure.Persistence;
 using Estudenem.Infrastructure.Persistence.Seed;
 using Estudenem.Infrastructure.Security;
@@ -12,7 +14,7 @@ namespace Estudenem.Infrastructure;
 
 public static class DependencyInjection
 {
-    /// <summary>Banco de dados, segurança (JWT, senhas, Google) e dados de demonstração.</summary>
+    /// <summary>Banco de dados, segurança (JWT, senhas, Google), dados de demonstração e materiais de estudo.</summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         // A string de conexão padrão aponta para localhost (uso local); no Docker é
@@ -44,6 +46,9 @@ public static class DependencyInjection
         services.AddSingleton<DemoAccountRegistry>();
         services.AddSingleton<IDemoAccountRegistry>(sp => sp.GetRequiredService<DemoAccountRegistry>());
         services.AddScoped<DemoSeeder>();
+
+        // Materiais de estudo da plataforma (Markdown embutido no assembly).
+        services.AddSingleton<IMaterialCatalog, EmbeddedMaterialCatalog>();
 
         return services;
     }

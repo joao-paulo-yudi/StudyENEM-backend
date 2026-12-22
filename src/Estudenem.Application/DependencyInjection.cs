@@ -2,6 +2,7 @@ using Estudenem.Application.Account;
 using Estudenem.Application.Auth;
 using Estudenem.Application.Dashboard;
 using Estudenem.Application.Exams;
+using Estudenem.Application.Materials;
 using Estudenem.Application.Questions;
 using Estudenem.Application.StudyPlans;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,7 @@ public static class DependencyInjection
         services.AddScoped<ExamService>();
         services.AddScoped<DashboardService>();
         services.AddScoped<StudyPlanService>();
+        services.AddScoped<MaterialService>();
         return services;
     }
 }
