@@ -59,7 +59,7 @@ internal static class SitePages
         body.Append("<li><a href=\"/materiais\">Materiais de estudo de todos os conteúdos</a></li>");
         body.Append("<li><a href=\"/como-funciona\">Como funciona: Learning Analytics, TRI e BNCC</a></li>");
         body.Append("<li><a href=\"/login?modo=cadastro\">Criar conta grátis</a></li></ul></main>");
-        return new SitePage("EstudEnem — simulados do ENEM com nota TRI e plano de estudos", DefaultDescription, body.ToString());
+        return new SitePage("EstudEnem - Simulados do ENEM", DefaultDescription, body.ToString());
     }
 
     private static async Task<SitePage> YearAsync(int year, QuestionService questions, CancellationToken ct)
