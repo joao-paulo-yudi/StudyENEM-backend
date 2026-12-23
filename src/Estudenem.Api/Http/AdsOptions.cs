@@ -9,7 +9,8 @@ namespace Estudenem.Api.Http;
 /// </summary>
 /// <remarks>
 /// Cada bloco de anúncio criado no painel do AdSense tem um ID numérico, configurado por tela em
-/// <c>Ads__Slots__&lt;tela&gt;</c> (home, resultado, desempenho, plano). Tela sem ID não mostra anúncio.
+/// <c>Ads__Slots__&lt;tela&gt;</c> (inicio, questoes, questao, materiais, material, home, resultado, desempenho,
+/// plano) ou, para todas as telas, em <c>Ads__Slots__padrao</c>. Sem nenhum ID, nenhum anúncio aparece.
 /// </remarks>
 public sealed partial class AdsOptions : IValidatableObject
 {

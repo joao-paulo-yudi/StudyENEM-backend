@@ -22,5 +22,5 @@ public sealed class SiteConfigController(IOptions<AdsOptions> ads) : ControllerB
 public sealed record SiteConfigDto(AdsConfigDto? Ads);
 
 /// <param name="Client">Cliente de anúncios do AdSense ("ca-pub-…").</param>
-/// <param name="Slots">ID do bloco de anúncio por tela (home, resultado, desempenho, plano).</param>
+/// <param name="Slots">ID do bloco de anúncio por tela, ou "padrao" para todas; vazio, nenhum anúncio aparece.</param>
 public sealed record AdsConfigDto(string Client, IReadOnlyDictionary<string, string> Slots);
