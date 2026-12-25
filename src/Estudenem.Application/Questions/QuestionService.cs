@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using Estudenem.Application.Common.Abstractions;
+using Estudenem.Application.Common.Caching;
 using Estudenem.Domain.Analytics;
 using Estudenem.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,19 +16,12 @@ namespace Estudenem.Application.Questions;
 /// </summary>
 public sealed class QuestionService(IApplicationDbContext db, IMemoryCache cache)
 {
-    /// <summary>
-    /// Um cadeado por chave: evita que uma rajada de pedidos simultâneos (crawler) preencha
-    /// o mesmo cache várias vezes, sem travar preenchimentos que dependem de outra chave
-    /// (o catálogo usa os anos; o banco usa as escalas da TRI).
-    /// </summary>
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> FillLocks = new();
-
     public Task<QuestionCatalogDto> GetCatalogAsync(CancellationToken ct = default) =>
-        CachedAsync("questoes:catalogo", LoadCatalogAsync, ct);
+        cache.GetOrFillAsync("questoes:catalogo", LoadCatalogAsync, ct);
 
     /// <summary>Anos com questões, do mais recente ao mais antigo.</summary>
     public Task<List<int>> GetYearsAsync(CancellationToken ct = default) =>
-        CachedAsync("questoes:anos", async token =>
+        cache.GetOrFillAsync("questoes:anos", async token =>
             await db.Questions.Select(q => q.Year).Distinct().OrderByDescending(y => y).ToListAsync(token), ct);
 
     /// <summary>
@@ -42,13 +35,13 @@ public sealed class QuestionService(IApplicationDbContext db, IMemoryCache cache
     {
         int offset = Math.Max(skip ?? 0, 0);
         int? limit = take is null ? null : Math.Clamp(take.Value, 1, 1000);
-        return CachedAsync($"questoes:banco:{year}:{areaCode}:{subjectId}:{topicId}:{offset}:{limit}",
+        return cache.GetOrFillAsync($"questoes:banco:{year}:{areaCode}:{subjectId}:{topicId}:{offset}:{limit}",
             token => LoadBankAsync(year, areaCode, subjectId, topicId, offset, limit, token), ct);
     }
 
     /// <summary>Lista pública das questões de uma prova, na ordem do caderno.</summary>
     public Task<List<PublicQuestionSummaryDto>> GetPublicIndexAsync(int year, CancellationToken ct = default) =>
-        CachedAsync($"questoes:indice:{year}", token => LoadPublicIndexAsync(year, token), ct);
+        cache.GetOrFillAsync($"questoes:indice:{year}", token => LoadPublicIndexAsync(year, token), ct);
 
     /// <summary>Questão da página pública pelo ano e pelo endereço ("42", "3-ingles"); nula se não existir.</summary>
     public async Task<PublicQuestionDto?> GetPublicQuestionAsync(int year, string slug, CancellationToken ct = default)
@@ -65,7 +58,7 @@ public sealed class QuestionService(IApplicationDbContext db, IMemoryCache cache
 
         // Anterior e próxima na ordem do caderno: só número e língua de cada questão do ano
         // (poucos KB, também em cache), em vez do ano inteiro com enunciados e alternativas.
-        var order = await CachedAsync($"questoes:ordem:{year}", async token =>
+        var order = await cache.GetOrFillAsync($"questoes:ordem:{year}", async token =>
             await db.Questions.AsNoTracking()
                 .Where(q => q.Year == year)
                 .OrderBy(q => q.Number).ThenBy(q => q.ForeignLanguage)
@@ -77,33 +70,8 @@ public sealed class QuestionService(IApplicationDbContext db, IMemoryCache cache
             ? QuestionSlug.For(order[i].Number, order[i].ForeignLanguage)
             : null;
         var page = new PublicQuestionDto(SlugAt(index)!, question[0], SlugAt(index - 1), SlugAt(index + 1));
-        cache.Set(key, page, NeverExpires);
+        cache.SetNeverExpires(key, page);
         return page;
-    }
-
-    private static readonly MemoryCacheEntryOptions NeverExpires = new() { Priority = CacheItemPriority.NeverRemove };
-
-    /// <summary>
-    /// Lê do cache ou preenche uma única vez, mesmo sob pedidos simultâneos. Sem expiração:
-    /// o banco de questões só muda com deploy, e o deploy reinicia o processo.
-    /// </summary>
-    private async Task<T> CachedAsync<T>(string key, Func<CancellationToken, Task<T>> load, CancellationToken ct)
-    {
-        if (cache.TryGetValue(key, out T? cached)) return cached!;
-
-        var fillLock = FillLocks.GetOrAdd(key, static _ => new SemaphoreSlim(1, 1));
-        await fillLock.WaitAsync(ct);
-        try
-        {
-            if (cache.TryGetValue(key, out cached)) return cached!;
-            var value = await load(ct);
-            cache.Set(key, value, NeverExpires);
-            return value;
-        }
-        finally
-        {
-            fillLock.Release();
-        }
     }
 
     private async Task<QuestionCatalogDto> LoadCatalogAsync(CancellationToken ct)
@@ -192,8 +160,7 @@ public sealed class QuestionService(IApplicationDbContext db, IMemoryCache cache
             .GroupBy(a => a.QuestionId)
             .ToDictionary(g => g.Key, g => g.Select(a => new AlternativeDto(a.Letter, a.Text)).ToList());
 
-        var scales = await CachedAsync("questoes:escalas-tri", async token =>
-            PerformanceCalculator.ScaleLookup(await db.TriScales.AsNoTracking().ToListAsync(token)), ct);
+        var scales = await cache.TriScaleLookupAsync(db, ct);
 
         return rows.Select(q => new QuestionBankItemDto(
             q.Id, q.Year, q.Number, q.Day,

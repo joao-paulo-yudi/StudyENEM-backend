@@ -1,4 +1,5 @@
 using Estudenem.Application.Common.Abstractions;
+using Estudenem.Application.Common.Caching;
 using Estudenem.Application.Common.Exceptions;
 using Estudenem.Application.Questions;
 using Estudenem.Domain.Analytics;
@@ -6,11 +7,12 @@ using Estudenem.Domain.Common;
 using Estudenem.Domain.Entities;
 using Estudenem.Domain.Exams;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Estudenem.Application.Exams;
 
 /// <summary>Simulados: montagem (RF02), correção e resultado (RF04) e histórico (RF08).</summary>
-public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
+public sealed class ExamService(IApplicationDbContext db, IMemoryCache cache, TimeProvider clock)
 {
     public async Task<StartAttemptResponseDto> StartAttemptAsync(int userId, StartAttemptDto dto, CancellationToken ct = default)
     {
@@ -167,7 +169,7 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
             ? dto.TimeTakenSeconds
             : attempt.Answers.Sum(a => a.TimeSpentSeconds ?? 0);
 
-        var scales = PerformanceCalculator.ScaleLookup(await db.TriScales.AsNoTracking().ToListAsync(ct));
+        var scales = await cache.TriScaleLookupAsync(db, ct);
         // Cópias soltas para o cálculo: ligar a questão projetada à resposta rastreada faria o
         // EF tentar gravar a questão de novo no SaveChanges.
         var evidence = attempt.Answers.Select(a => new AttemptAnswer

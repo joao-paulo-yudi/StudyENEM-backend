@@ -1,16 +1,18 @@
 using Estudenem.Application.Analytics;
 using Estudenem.Application.Common.Abstractions;
+using Estudenem.Application.Common.Caching;
 using Estudenem.Application.Common.Exceptions;
 using Estudenem.Application.Exams;
 using Estudenem.Application.StudyPlans;
 using Estudenem.Domain.Analytics;
 using Estudenem.Domain.StudyPlans;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Estudenem.Application.Dashboard;
 
 /// <summary>Indicadores do dashboard (RF05) e resumo do plano de estudos (RF06).</summary>
-public sealed class DashboardService(IApplicationDbContext db, TimeProvider clock)
+public sealed class DashboardService(IApplicationDbContext db, IMemoryCache cache, TimeProvider clock)
 {
     public async Task<PerformanceSummaryDto> GetSummaryAsync(int userId, CancellationToken ct = default)
     {
@@ -22,7 +24,7 @@ public sealed class DashboardService(IApplicationDbContext db, TimeProvider cloc
             .OrderByDescending(a => a.FinishedAt)
             .ToListAsync(ct);
 
-        var scales = PerformanceCalculator.ScaleLookup(await db.TriScales.AsNoTracking().ToListAsync(ct));
+        var scales = await cache.TriScaleLookupAsync(db, ct);
         // Respostas projetadas sem enunciado, da mais recente para a mais antiga (questões anuladas
         // pelo INEP, presentes apenas na prova completa, já ficam fora da consulta).
         var answers = await db.AttemptAnswers.AsNoTracking().ForAnalytics(userId).ToListAsync(ct);

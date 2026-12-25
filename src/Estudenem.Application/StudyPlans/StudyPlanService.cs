@@ -1,10 +1,12 @@
 using Estudenem.Application.Analytics;
 using Estudenem.Application.Common.Abstractions;
+using Estudenem.Application.Common.Caching;
 using Estudenem.Application.Diagnosis;
 using Estudenem.Application.Materials;
 using Estudenem.Domain.Analytics;
 using Estudenem.Domain.StudyPlans;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Estudenem.Application.StudyPlans;
 
@@ -15,13 +17,13 @@ namespace Estudenem.Application.StudyPlans;
 /// dificuldade (<see cref="FoundationalSkillDiagnosis"/>) e distribui tudo num cronograma semanal.
 /// As regras ficam em <see cref="StudyPlanner"/> e <see cref="StudyResourceRecommender"/>.
 /// </summary>
-public sealed class StudyPlanService(IApplicationDbContext db, IMaterialCatalog materials, TimeProvider clock)
+public sealed class StudyPlanService(IApplicationDbContext db, IMemoryCache cache, IMaterialCatalog materials, TimeProvider clock)
 {
     public async Task<StudyPlanDto> GetPlanAsync(int userId, CancellationToken ct = default)
     {
         var answers = await db.AttemptAnswers.AsNoTracking().ForAnalytics(userId).ToListAsync(ct);
-        var catalog = await db.StudyResources.AsNoTracking().ToListAsync(ct);
-        var skills = await db.FoundationalSkills.AsNoTracking().ToListAsync(ct);
+        var catalog = await cache.StudyResourcesAsync(db, ct);
+        var skills = await cache.FoundationalSkillsAsync(db, ct);
 
         var plan = BuildItems(answers, clock.GetUtcNow().UtcDateTime);
         var weakSkills = DiagnosisService.Priorities(DiagnosisService.Diagnose(answers, skills, materials));

@@ -133,7 +133,7 @@ public class QuestionServiceTests
     {
         using var db = NewDb();
         await SeedAsync(db);
-        var exams = new ExamService(db, TimeProvider.System);
+        var exams = new ExamService(db, new MemoryCache(new MemoryCacheOptions()), TimeProvider.System);
 
         var started = await exams.StartAttemptAsync(1,
             new StartAttemptDto("geral", Count: 2, AreaCode: null, TopicId: null,
