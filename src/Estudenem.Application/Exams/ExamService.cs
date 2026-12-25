@@ -32,11 +32,10 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
         // questões anuladas pelo INEP (sem gabarito), para manter a numeração original; elas não
         // contam na correção. Sem edição escolhida, as questões são sorteadas entre todas.
         bool fullExam = mode == AttemptModes.General && dto.Year.HasValue && dto.Count >= QuestionSelector.FullExamQuestions;
-        var query = db.Questions
-            .Include(q => q.Area)
-            .Include(q => q.Subject)
-            .Include(q => q.Topic)
-            .Include(q => q.Alternatives)
+        // O sorteio só precisa de id, área, ano e número: carregar enunciados e alternativas de
+        // todas as elegíveis transferia o banco inteiro do Neon a cada simulado geral.
+        // A carga completa é só das questões sorteadas, mais abaixo.
+        var query = db.Questions.AsNoTracking()
             .Where(q => (fullExam || q.CorrectOption != null)
                         && (q.ForeignLanguage == null || q.ForeignLanguage == language)
                         && (dto.Year == null || q.Year == dto.Year));
@@ -74,12 +73,31 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
             }
         }
 
-        var pool = await query.ToListAsync(ct);
+        var pool = await query
+            .Select(q => new { q.Id, q.AreaId, AreaOrder = q.Area.Order, q.Year, q.Number })
+            .ToListAsync(ct);
         // O treino de uma habilidade fundamental mistura áreas (gráficos aparecem em Matemática, Natureza e Humanas):
         // as vagas são divididas entre elas, como no simulado geral.
-        var selected = QuestionSelector.Select(pool, balanceAreas: mode == AttemptModes.General || skill is not null, dto.Count, Random.Shared);
-        if (selected.Count == 0)
+        var stubs = pool.Select(p => new Question
+        {
+            Id = p.Id, AreaId = p.AreaId, Year = p.Year, Number = p.Number,
+            Area = new Area { Id = p.AreaId, Order = p.AreaOrder },
+        }).ToList();
+        var drawn = QuestionSelector.Select(stubs, balanceAreas: mode == AttemptModes.General || skill is not null, dto.Count, Random.Shared);
+        if (drawn.Count == 0)
             throw new ConflictException("Não há questões disponíveis para essa configuração.");
+
+        var drawnIds = drawn.Select(q => q.Id).ToList();
+        var loaded = await db.Questions.AsNoTracking()
+            .Include(q => q.Area)
+            .Include(q => q.Subject)
+            .Include(q => q.Topic)
+            .Include(q => q.Alternatives)
+            .AsSplitQuery()
+            .Where(q => drawnIds.Contains(q.Id))
+            .ToListAsync(ct);
+        var byId = loaded.ToDictionary(q => q.Id);
+        var selected = drawnIds.Select(id => byId[id]).ToList();
 
         var attempt = new Attempt
         {

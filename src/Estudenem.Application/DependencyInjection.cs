@@ -16,6 +16,8 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddSingleton(TimeProvider.System);
+        // O banco de questões só muda com deploy: fica em memória até o processo reiniciar.
+        services.AddMemoryCache();
         services.AddScoped<AuthService>();
         services.AddScoped<AccountService>();
         services.AddScoped<QuestionService>();

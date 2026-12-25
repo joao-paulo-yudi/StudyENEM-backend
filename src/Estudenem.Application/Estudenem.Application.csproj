@@ -7,5 +7,7 @@
   <ItemGroup>
     <!-- Relational: AsSplitQuery e ExecuteDeleteAsync. Nenhum provedor de banco específico. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <!-- Cache em memória do banco de questões, que só muda com deploy. -->
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
   </ItemGroup>
 </Project>
