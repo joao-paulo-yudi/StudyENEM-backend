@@ -31,7 +31,7 @@ public sealed class AuthService(
         if (email.Length == 0 || string.IsNullOrEmpty(dto.Password))
             throw new AuthenticationFailedException(InvalidCredentials);
 
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
         if (user is null || !passwords.Verify(dto.Password, user.PasswordHash, user.PasswordSalt))
             throw new AuthenticationFailedException(InvalidCredentials);
 
@@ -52,7 +52,7 @@ public sealed class AuthService(
         if (LegalTerms.Validate(consent) is { } consentError)
             throw new InvalidRequestException(consentError);
 
-        var existing = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+        var existing = await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
         if (existing is not null)
         {
             throw new ConflictException(existing.PasswordHash is null
@@ -93,7 +93,7 @@ public sealed class AuthService(
 
         var email = Normalize(identity.Email);
         var user = await db.Users.FirstOrDefaultAsync(u => u.GoogleId == identity.Subject, ct)
-                   ?? await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+                   ?? await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
 
         if (user is null)
         {
@@ -138,5 +138,9 @@ public sealed class AuthService(
     public static AuthUserDto ToDto(User user) =>
         new(user.Id, user.Name, user.Email, LegalTerms.IsConsentRequired(user));
 
+    /// <summary>
+    /// E-mail sempre gravado normalizado (minúsculas, sem espaços): as buscas comparam direto
+    /// com a coluna e usam o índice único, sem função sobre ela.
+    /// </summary>
     private static string Normalize(string? email) => (email ?? string.Empty).Trim().ToLowerInvariant();
 }
