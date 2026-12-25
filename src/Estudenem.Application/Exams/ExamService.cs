@@ -126,11 +126,23 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
     public async Task<AttemptResultDto> SubmitAttemptAsync(int userId, int attemptId, SubmitAttemptDto dto, CancellationToken ct = default)
     {
         var attempt = await db.Attempts
-            .Include(a => a.Answers).ThenInclude(an => an.Question)
+            .Include(a => a.Answers)
             .FirstOrDefaultAsync(a => a.Id == attemptId && a.UserId == userId, ct)
             ?? throw new NotFoundException("Simulado não encontrado.");
         if (attempt.FinishedAt is not null)
             throw new ConflictException("Este simulado já foi finalizado.");
+
+        // A correção só precisa de gabarito, área, ano e parâmetros da TRI: carregar as questões
+        // inteiras transferia o enunciado de todas elas do Neon a cada simulado enviado.
+        var questionIds = attempt.Answers.Select(a => a.QuestionId).ToList();
+        var questions = await db.Questions.AsNoTracking()
+            .Where(q => questionIds.Contains(q.Id))
+            .Select(q => new Question
+            {
+                Id = q.Id, AreaId = q.AreaId, Year = q.Year,
+                CorrectOption = q.CorrectOption, TriA = q.TriA, TriB = q.TriB, TriC = q.TriC,
+            })
+            .ToDictionaryAsync(q => q.Id, ct);
 
         var submitted = (dto.Answers ?? [])
             .GroupBy(a => a.QuestionId)
@@ -144,9 +156,10 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
                 answer.TimeSpentSeconds = s.TimeSpentSeconds is >= 0 ? s.TimeSpentSeconds : null;
             }
             // Em branco conta como erro, como no ENEM.
+            char? correctOption = questions[answer.QuestionId].CorrectOption;
             answer.IsCorrect = answer.SelectedOption is not null
-                               && answer.Question.CorrectOption is not null
-                               && answer.SelectedOption == answer.Question.CorrectOption;
+                               && correctOption is not null
+                               && answer.SelectedOption == correctOption;
         }
 
         attempt.FinishedAt = clock.GetUtcNow().UtcDateTime;
@@ -155,7 +168,15 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
             : attempt.Answers.Sum(a => a.TimeSpentSeconds ?? 0);
 
         var scales = PerformanceCalculator.ScaleLookup(await db.TriScales.AsNoTracking().ToListAsync(ct));
-        foreach (var result in PerformanceCalculator.BuildAttemptResults(attempt.Answers, scales))
+        // Cópias soltas para o cálculo: ligar a questão projetada à resposta rastreada faria o
+        // EF tentar gravar a questão de novo no SaveChanges.
+        var evidence = attempt.Answers.Select(a => new AttemptAnswer
+        {
+            IsCorrect = a.IsCorrect,
+            TimeSpentSeconds = a.TimeSpentSeconds,
+            Question = questions[a.QuestionId],
+        });
+        foreach (var result in PerformanceCalculator.BuildAttemptResults(evidence, scales))
             attempt.Results.Add(result);
 
         await db.SaveChangesAsync(ct);
@@ -166,31 +187,48 @@ public sealed class ExamService(IApplicationDbContext db, TimeProvider clock)
     {
         var attempt = await db.Attempts.AsNoTracking()
             .FinishedWithResults(userId)
-            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Area)
-            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Subject)
-            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Topic)
-            .AsSplitQuery()
             .FirstOrDefaultAsync(a => a.Id == attemptId, ct)
             ?? throw new NotFoundException("Resultado não encontrado.");
 
+        // Só os metadados que a tela de resultado mostra; o enunciado não entra no DTO.
+        var rows = await db.AttemptAnswers.AsNoTracking()
+            .Where(a => a.AttemptId == attemptId)
+            .OrderBy(a => a.Order)
+            .Select(a => new
+            {
+                a.QuestionId,
+                a.Order,
+                a.SelectedOption,
+                a.IsCorrect,
+                a.TimeSpentSeconds,
+                a.Question.Year,
+                a.Question.Number,
+                AreaCode = a.Question.Area.Code,
+                Subject = a.Question.Subject.Name,
+                a.Question.TopicId,
+                Topic = a.Question.Topic.Name,
+                a.Question.CorrectOption,
+            })
+            .ToListAsync(ct);
+
         var summary = attempt.ToSummary();
-        var byTopic = attempt.Answers
-            .Where(a => a.Question.CorrectOption is not null)
-            .GroupBy(a => a.Question.TopicId)
+        var byTopic = rows
+            .Where(a => a.CorrectOption is not null)
+            .GroupBy(a => a.TopicId)
             .Select(g =>
             {
-                var q = g.First().Question;
+                var q = g.First();
                 int total = g.Count(), correct = g.Count(a => a.IsCorrect);
-                return new TopicResultDto(q.TopicId, q.Topic.Name, q.Subject.Name, q.Area.Code, total, correct,
+                return new TopicResultDto(q.TopicId, q.Topic, q.Subject, q.AreaCode, total, correct,
                     PerformanceCalculator.Percentage(correct, total));
             })
             .OrderBy(t => t.Percentage).ThenByDescending(t => t.Total)
             .ToList();
 
-        var answers = attempt.Answers.OrderBy(a => a.Order).Select(a => new AnswerResultDto(
-            a.QuestionId, a.Order, a.Question.Year, a.Question.Number, a.Question.Area.Code,
-            a.Question.Subject.Name, a.Question.Topic.Name,
-            a.SelectedOption, a.Question.CorrectOption, a.IsCorrect, a.TimeSpentSeconds
+        var answers = rows.Select(a => new AnswerResultDto(
+            a.QuestionId, a.Order, a.Year, a.Number, a.AreaCode,
+            a.Subject, a.Topic,
+            a.SelectedOption, a.CorrectOption, a.IsCorrect, a.TimeSpentSeconds
         )).ToList();
 
         return new AttemptResultDto(
