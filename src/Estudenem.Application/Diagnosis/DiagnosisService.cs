@@ -1,11 +1,13 @@
 using System.Globalization;
 using Estudenem.Application.Analytics;
 using Estudenem.Application.Common.Abstractions;
+using Estudenem.Application.Common.Caching;
 using Estudenem.Application.Materials;
 using Estudenem.Domain.Analytics;
 using Estudenem.Domain.Common;
 using Estudenem.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Estudenem.Application.Diagnosis;
 
@@ -13,7 +15,7 @@ namespace Estudenem.Application.Diagnosis;
 /// Diagnóstico das habilidades fundamentais (<see cref="FoundationalSkillDiagnosis"/>): para cada habilidade da
 /// matriz Q, compara os acertos com os previstos pela TRI para o nível do estudante e explica o resultado em texto.
 /// </summary>
-public sealed class DiagnosisService(IApplicationDbContext db, IMaterialCatalog materials)
+public sealed class DiagnosisService(IApplicationDbContext db, IMemoryCache cache, IMaterialCatalog materials)
 {
     private static readonly CultureInfo PtBr = new("pt-BR");
 
@@ -23,7 +25,7 @@ public sealed class DiagnosisService(IApplicationDbContext db, IMaterialCatalog 
     public async Task<DiagnosisDto> GetAsync(int userId, CancellationToken ct = default)
     {
         var answers = await db.AttemptAnswers.AsNoTracking().ForAnalytics(userId).ToListAsync(ct);
-        var skills = await db.FoundationalSkills.AsNoTracking().OrderBy(s => s.Order).ToListAsync(ct);
+        var skills = await cache.FoundationalSkillsAsync(db, ct);
 
         var evidence = LearnerEvidence.ToSkillEvidence(answers);
         var results = FoundationalSkillDiagnosis.Diagnose(evidence).ToDictionary(r => r.Code);

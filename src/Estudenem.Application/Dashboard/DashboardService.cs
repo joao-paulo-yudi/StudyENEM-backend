@@ -1,16 +1,18 @@
 using Estudenem.Application.Analytics;
 using Estudenem.Application.Common.Abstractions;
+using Estudenem.Application.Common.Caching;
 using Estudenem.Application.Common.Exceptions;
 using Estudenem.Application.Exams;
 using Estudenem.Application.StudyPlans;
 using Estudenem.Domain.Analytics;
 using Estudenem.Domain.StudyPlans;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Estudenem.Application.Dashboard;
 
 /// <summary>Indicadores do dashboard (RF05) e resumo do plano de estudos (RF06).</summary>
-public sealed class DashboardService(IApplicationDbContext db, TimeProvider clock)
+public sealed class DashboardService(IApplicationDbContext db, IMemoryCache cache, TimeProvider clock)
 {
     public async Task<PerformanceSummaryDto> GetSummaryAsync(int userId, CancellationToken ct = default)
     {
@@ -19,19 +21,13 @@ public sealed class DashboardService(IApplicationDbContext db, TimeProvider cloc
 
         var attempts = await db.Attempts.AsNoTracking()
             .FinishedWithResults(userId)
-            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Area)
-            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Subject)
-            .Include(a => a.Answers).ThenInclude(an => an.Question).ThenInclude(q => q.Topic)
-            .AsSplitQuery()
             .OrderByDescending(a => a.FinishedAt)
             .ToListAsync(ct);
 
-        var scales = PerformanceCalculator.ScaleLookup(await db.TriScales.AsNoTracking().ToListAsync(ct));
-        // Questões anuladas pelo INEP (presentes apenas na prova completa) não contam nos indicadores.
-        // O rastreamento do conhecimento precisa da data de cada resposta (fim do simulado).
-        foreach (var attempt in attempts)
-            foreach (var answer in attempt.Answers) answer.Attempt ??= attempt;
-        var answers = attempts.SelectMany(a => a.Answers).Where(a => a.Question.CorrectOption != null).ToList();
+        var scales = await cache.TriScaleLookupAsync(db, ct);
+        // Respostas projetadas sem enunciado, da mais recente para a mais antiga (questões anuladas
+        // pelo INEP, presentes apenas na prova completa, já ficam fora da consulta).
+        var answers = await db.AttemptAnswers.AsNoTracking().ForAnalytics(userId).ToListAsync(ct);
 
         // Para a proficiência TRI acumulada, cada questão entra uma única vez (resposta mais recente),
         // preservando a independência local entre itens pressuposta pelo modelo.

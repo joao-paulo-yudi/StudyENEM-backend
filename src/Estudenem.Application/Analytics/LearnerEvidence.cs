@@ -12,18 +12,62 @@ namespace Estudenem.Application.Analytics;
 internal static class LearnerEvidence
 {
     /// <summary>
-    /// Respostas de simulados finalizados, com a questão (área, componente, objeto e matriz Q) e o simulado.
+    /// Respostas de simulados finalizados projetadas só nos campos que a análise usa (área, componente,
+    /// objeto, matriz Q, parâmetros da TRI e data do simulado), da mais recente para a mais antiga.
     /// Questões anuladas pelo INEP não entram nos indicadores.
+    /// Sem a projeção, cada abertura do painel, do diagnóstico e do plano relia do Neon o enunciado
+    /// inteiro de todas as questões já respondidas pelo estudante — o histórico todo, toda vez.
     /// </summary>
     public static IQueryable<AttemptAnswer> ForAnalytics(this IQueryable<AttemptAnswer> answers, int userId) =>
         answers
-            .Include(a => a.Attempt)
-            .Include(a => a.Question).ThenInclude(q => q.Area)
-            .Include(a => a.Question).ThenInclude(q => q.Subject)
-            .Include(a => a.Question).ThenInclude(q => q.Topic)
-            .Include(a => a.Question).ThenInclude(q => q.FoundationalSkills)
-            .AsSplitQuery()
-            .Where(a => a.Attempt.UserId == userId && a.Attempt.FinishedAt != null && a.Question.CorrectOption != null);
+            .Where(a => a.Attempt.UserId == userId && a.Attempt.FinishedAt != null && a.Question.CorrectOption != null)
+            .OrderByDescending(a => a.Attempt.FinishedAt)
+            .Select(a => new AttemptAnswer
+            {
+                Id = a.Id,
+                AttemptId = a.AttemptId,
+                QuestionId = a.QuestionId,
+                Order = a.Order,
+                SelectedOption = a.SelectedOption,
+                IsCorrect = a.IsCorrect,
+                TimeSpentSeconds = a.TimeSpentSeconds,
+                Attempt = new Attempt
+                {
+                    Id = a.Attempt.Id,
+                    StartedAt = a.Attempt.StartedAt,
+                    FinishedAt = a.Attempt.FinishedAt,
+                },
+                Question = new Question
+                {
+                    Id = a.Question.Id,
+                    AreaId = a.Question.AreaId,
+                    SubjectId = a.Question.SubjectId,
+                    TopicId = a.Question.TopicId,
+                    Year = a.Question.Year,
+                    CorrectOption = a.Question.CorrectOption,
+                    TriA = a.Question.TriA,
+                    TriB = a.Question.TriB,
+                    TriC = a.Question.TriC,
+                    Area = new Area
+                    {
+                        Id = a.Question.Area.Id,
+                        Code = a.Question.Area.Code,
+                        Name = a.Question.Area.Name,
+                        Order = a.Question.Area.Order,
+                    },
+                    Subject = new Subject { Id = a.Question.Subject.Id, Name = a.Question.Subject.Name },
+                    Topic = new Topic
+                    {
+                        Id = a.Question.Topic.Id,
+                        Name = a.Question.Topic.Name,
+                        Code = a.Question.Topic.Code,
+                        ThematicUnit = a.Question.Topic.ThematicUnit,
+                    },
+                    FoundationalSkills = a.Question.FoundationalSkills
+                        .Select(s => new FoundationalSkill { Id = s.Id, Code = s.Code })
+                        .ToList(),
+                },
+            });
 
     public static DateTime AnsweredAt(AttemptAnswer a) => a.Attempt.FinishedAt ?? a.Attempt.StartedAt;
 
